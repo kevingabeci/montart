@@ -1,0 +1,75 @@
+#!/bin/sh
+# Builds build/Montart.app: hardened runtime, signed on this Mac.
+#   tools/build-app [release|debug]
+# The build for this Mac has no sandbox, because a sandboxed app cannot start Codex.
+# MONTART_STORE=1 builds the sandboxed one for the App Store, where Montazhier says it cannot start.
+# SIGN_IDENTITY picks a signing identity; without it the signature is ad hoc, for this Mac only.
+set -eu
+here=$(cd "$(dirname "$0")/.." && pwd)
+config=${1:-release}
+identity=${SIGN_IDENTITY:--}
+build=$here/build
+spm="--scratch-path $build/spm --disable-dependency-cache"
+
+swift build $spm -c "$config" --product Montart
+[ "$config" = debug ] || swift build $spm -c debug --product montart-shots
+products=$(swift build $spm -c "$config" --show-bin-path)
+
+# Built beside the app in use and swapped in at the end, so that an open Montart keeps its own files.
+app=$build/next/Montart.app
+rm -rf "$app" "$build/Montart.iconset"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+cp "$products/Montart" "$app/Contents/MacOS/Montart"
+ditto "$products/RiveRuntime.framework" "$app/Contents/Frameworks/RiveRuntime.framework"
+cp "$here/Resources/montart.riv" "$here/tools/PrivacyInfo.xcprivacy" "$app/Contents/Resources/"
+"$(swift build $spm -c debug --show-bin-path)/montart-shots" icon "$build/Montart.iconset"
+iconutil -c icns "$build/Montart.iconset" -o "$app/Contents/Resources/Montart.icns"
+rm -rf "$build/Montart.iconset"
+install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS/Montart"
+[ "$config" = debug ] || strip -S "$app/Contents/MacOS/Montart"   # no build paths in the shipped file
+
+cat > "$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+	<key>CFBundleIdentifier</key><string>app.montart.Montart</string>
+	<key>CFBundleName</key><string>Montart</string>
+	<key>CFBundleExecutable</key><string>Montart</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleIconFile</key><string>Montart</string>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.video</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<key>NSSpeechRecognitionUsageDescription</key><string>Montart writes down what is said in your video, on this Mac. Nothing is sent anywhere.</string>
+	<key>CFBundleDocumentTypes</key><array><dict>
+		<key>CFBundleTypeName</key><string>Video</string>
+		<key>CFBundleTypeRole</key><string>Viewer</string>
+		<key>LSHandlerRank</key><string>Alternate</string>
+		<key>LSItemContentTypes</key><array><string>public.movie</string></array>
+	</dict></array>
+</dict></plist>
+PLIST
+plutil -lint -s "$app/Contents/Info.plist" "$app/Contents/Resources/PrivacyInfo.xcprivacy" "$here/tools/Montart.entitlements"
+
+entitlements=$build/local.entitlements
+cp "$here/tools/Montart.entitlements" "$entitlements"
+if [ "${MONTART_STORE:-0}" != 1 ]; then
+	for key in app-sandbox files.user-selected.read-write files.bookmarks.app-scope; do
+		/usr/libexec/PlistBuddy -c "Delete :com.apple.security.$key" "$entitlements"
+	done
+fi
+# An ad hoc signature has no team, so the hardened runtime would refuse to load our own copy of
+# Rive. Only this local build is allowed to; a signature with a real identity does not need it.
+[ "$identity" != - ] || /usr/libexec/PlistBuddy -c 'Add :com.apple.security.cs.disable-library-validation bool true' "$entitlements"
+codesign --force --sign "$identity" --options runtime "$app/Contents/Frameworks/RiveRuntime.framework"
+codesign --force --sign "$identity" --options runtime --entitlements "$entitlements" "$app"
+codesign --verify --deep --strict "$app"
+"$app/Contents/MacOS/Montart" --check
+rm -rf "$build/before"
+mkdir -p "$build/before"
+[ ! -d "$build/Montart.app" ] || mv "$build/Montart.app" "$build/before/Montart.app"
+mv "$app" "$build/Montart.app"
+echo "built $build/Montart.app"
