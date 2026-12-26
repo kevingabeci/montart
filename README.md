@@ -1,6 +1,6 @@
 # Montart
 
-A free video editor for the Mac with an AI editor inside.
+A free video editor for Mac and Windows with an AI editor inside.
 
 You watch the film and say what is wrong with it. Montazhier, the editor in the side panel, makes the change in front of you, and Undo takes any of it back. Montazhier is Albanian for a film editor.
 
@@ -19,7 +19,16 @@ You watch the film and say what is wrong with it. Montazhier, the editor in the 
 
 Your videos stay on your Mac. Montart never changes the original file, and it has no account and no tracking of its own. Montazhier, and any agent you connect, gets the pictures and words it asks to see, under the terms of the AI service behind it.
 
-## Build It
+## Get It
+
+| Your computer | How |
+|---|---|
+| **Windows** 10 or 11, 64-bit | Download `Montart-Setup` from [Releases](https://github.com/kevingabeci/montart/releases). It is not signed yet, so Windows may warn you: press **More info**, then **Run anyway**. |
+| **Mac** with macOS 14 or later | Build it as below. There is no ready download yet. |
+
+Both open the same project files. The Windows app is new and lives in [`windows`](windows), with its own [README](windows/README.md).
+
+## Build It On a Mac
 
 You need macOS 14 or later and Xcode 16 or later.
 
