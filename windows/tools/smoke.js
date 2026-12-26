@@ -42,6 +42,8 @@ try {
   step('the opening played and ended')
 
   const shot = async name => {
+    // The first picture of a hidden window can come before anything is drawn, so one is taken and thrown away.
+    await app.evaluate(async ({ BrowserWindow }) => { await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true }) }); await page.waitForTimeout(500)
     const png = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage(undefined, { stayHidden: true })).toPNG().toString('base64'))
     assert.ok(png.length > 2000, `${name} is empty`)
     fs.writeFileSync(path.join(out, name), Buffer.from(png, 'base64'))

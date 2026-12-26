@@ -9,7 +9,7 @@ import { ChatGPTLogin, SignedOut } from '../src/main/chatgpt.js'
 
 let dir
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'mt-')) })
-afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
 class OpenAI {

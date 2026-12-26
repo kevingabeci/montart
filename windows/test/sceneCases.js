@@ -3,7 +3,7 @@ import { SceneCheck } from '../src/scene/sceneCheck.js';
 import { SceneWorker } from '../src/scene/sceneWorker.js';
 import { Examples } from '../src/scene/examples.js';
 import { Kit } from '../src/scene/kit.js';
-import { Card } from '../src/scene/effects2D.js';
+import { Card, WAYS } from '../src/scene/effects2D.js';
 import { Shaders } from '../src/scene/footage.js';
 import { Path, SVG } from '../src/scene/painter.js';
 import { Type } from '../src/scene/type.js';
@@ -46,6 +46,15 @@ const tests = {
   async 'glow, blur, shadow, gradient and every effect draw'() {
     over(spot(await (await film("circle({ x: 160, y: 90, r: 20, fill: linear(['#f00', '#ff0']), glow: 20, shadow: 10 });")).image(0), 0.6, 0.5).r, 8);
     for (const e of ['grade', 'bloom', 'pixels', 'halftone', 'grain', 'vignette', 'split', 'rays', 'bulge', 'twirl', 'ripple', 'posterize', 'mono']) over(spot(await (await film(`group({ effects: [{ kind: '${e}', t: 0.1 }] }, () => rect({ x: 160, y: 90, w: 320, h: 180, fill: '#a08060' }));`)).image(0), 0.52, 0.5).r, 20, e);
+  },
+  async 'every way to the graphics card gives the same picture'({ say }) {
+    const a = new OffscreenCanvas(320, 180).getContext('2d', { colorType: 'float16', willReadFrequently: true });
+    a.fillStyle = '#ff2000'; a.fillRect(0, 0, 320, 90); a.fillStyle = '#0080ff80'; a.fillRect(0, 90, 320, 90);
+    say(`this one uses way ${WAYS.indexOf(new Card().way) + 1}`);
+    // The last way has to be right on every machine: it is what the others fall back to.
+    const card = new Card(WAYS.at(-1)), b = new OffscreenCanvas(320, 180).getContext('2d', { willReadFrequently: true }); b.drawImage(card.effect('invert', [a.canvas]), 0, 0);
+    const top = [...b.getImageData(160, 40, 1, 1).data], low = [...b.getImageData(160, 140, 1, 1).data]; card.close();
+    [0, 223, 255, 255].forEach((v, i) => near(top[i], v, 3)); [255, 127, 0, 128].forEach((v, i) => near(low[i], v, 5));
   },
   async 'edges are found where colours meet'() {
     const i = await (await film("group({ effects: [{ kind: 'edges', amount: 1 }] }, () => { rect({ x: 160, y: 90, w: 320, h: 180, fill: '#000' }); rect({ x: 80, y: 90, w: 160, h: 180, fill: '#fff' }); });")).image(0);
@@ -309,7 +318,8 @@ const sampleScript = (w, h) => `film({ size: [${w}, ${h}], length: ${samples.len
 const S = [${samples.map(([n, s]) => `['${n}', t => { ${s}; }]`).join(',\n')}];
 draw(t => { const missing = __pieces.filter(n => !S.some(s => s[0] === n)); if (missing.length) throw new Error('no sample for ' + missing); if (t >= S.length * 10 - 0.001) return; const i = Math.floor(t / 10); S[i][1](t - i * 10); });`;
 const settledWords = async (f, t) => { const out = []; f.done(await f.picture(t, 0.1, (m) => { if (m.kind === 'text' && !m.loose && m.opacity > 0.6) out.push(m); })); return out; };
-const outside = (l, s) => l.filter(({ box: b }) => b.x < -3 || b.y < -3 || b.x + b.width > s.width + 3 || b.y + b.height > s.height + 3).map((m) => `${m.text.slice(0, 24)} ${Object.values(m.box).map(Math.trunc)}`);
+// The boxes hold the room above and below the letters, which is larger in the fonts of Windows, so a little of it may leave the picture.
+const outside = (l, s) => l.filter(({ box: b }) => b.x < -3 || b.y < -3 - b.height * 0.08 || b.x + b.width > s.width + 3 || b.y + b.height * 0.92 > s.height + 3).map((m) => `${m.text.slice(0, 24)} ${Object.values(m.box).map(Math.trunc)}`);
 /** Words lying on other words. The boxes hold the room above and below the letters, so only the middle of each counts. */
 const crossing = (l) => {
   const out = [], inner = ({ box: b }) => [b.x + 1, b.y + b.height * 0.22, b.x + b.width - 1, b.y + b.height * 0.78], area = (p) => (p[2] - p[0]) * (p[3] - p[1]);

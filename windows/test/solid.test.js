@@ -14,7 +14,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let server, browser, page;
 before(async () => {
   server = http.createServer(async (q, r) => {
-    const p = path.normalize(new URL(q.url, 'http://x').pathname);
+    const p = path.posix.normalize(new URL(q.url, 'http://x').pathname);
     if (p === '/') { r.setHeader('content-type', 'text/html'); r.end('<!doctype html><link rel="icon" href="data:,">'); return; }
     try { const d = await readFile(path.join(root, p)); r.setHeader('content-type', /\.m?js$/.test(p) ? 'text/javascript' : 'application/octet-stream'); r.end(d); } catch { r.statusCode = 404; r.end(); }
   });

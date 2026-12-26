@@ -36,7 +36,7 @@ const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 const until = async f => { for (let i = 0; i < 500 && !f(); i++) await sleep(10); assert.ok(f()) }
 let dir, open
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'mt-')); open = [] })
-afterEach(() => { for (const p of open) p.shut(); rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { for (const p of open) p.shut(); rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
 
 /// Three seconds of stripes with one second of plain grey in the middle, and no sound.
 function film() {

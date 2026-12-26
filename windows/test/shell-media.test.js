@@ -23,6 +23,9 @@ test('videos come from this PC and pull in nothing else', async t => {
 })
 
 test('a film is measured, read frame by frame and heard', async t => {
+  // Closed before the folder goes: Windows keeps a file that is open.
+  const sounds = new SoundReader()
+  t.after(() => sounds.close())
   const dir = folder(t), film = await makeFilm(path.join(dir, 'film é 1.mp4')), m = await VersionMedia.load('v1', 'Version 1', film)
   near(m.duration, 4, 0.05); near(m.frames, 120, 1); assert.deepEqual(m.size, { width: 640, height: 360 }); assert.equal(m.fps, 30); assert.ok(m.hasSound); assert.ok(m.direct)
   for (const from of [0, 1, 58, 59, 60, 61, 119]) {
@@ -38,8 +41,7 @@ test('a film is measured, read frame by frame and heard', async t => {
   while (await sixty.next()) n++
   sixty.close(); near(n, 240, 2)
   // Stretch after stretch is the same as all at once, and so is a jump.
-  const sounds = new SoundReader(), whole = await samples(film)
-  t.after(() => sounds.close())
+  const whole = await samples(film)
   for (const [from, count] of [[0, 4800], [4800, 4800], [9600, 7000], [100000, 4800]]) {
     const s = await sounds.read(film, from, count)
     assert.equal(s.length, count * 2)

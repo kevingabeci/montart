@@ -1,41 +1,62 @@
 name: Windows
 on:
   push:
-    branches: [main, windows]
+    branches: [main]
     paths: ["windows/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: windows
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: windows
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: windows/package-lock.json
+        with: { node-version: 24, cache: npm, cache-dependency-path: windows/package-lock.json }
       - run: npm ci
       - run: node tools/fetch-models.js
       - run: npm run dist
       - uses: actions/upload-artifact@v4
-        with:
-          name: Montart-Windows
-          path: windows/dist/*.exe
-          if-no-files-found: error
-      - name: Open, edit and export a film
+        with: { name: Montart-Windows, path: windows/dist/*.exe, if-no-files-found: error }
+      - name: Install it and open it
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $setup = Get-ChildItem dist/Montart-Setup-*.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Montart.exe | Select-Object -First 1
+          if (-not $exe) { throw 'the installer put no Montart.exe in place' }
+          Start-Process $exe.FullName
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$pwd\out\installed.png")
+          $open = Get-Process Montart -ErrorAction SilentlyContinue | Where-Object MainWindowTitle
+          if (-not $open) { throw 'Montart did not open a window' }
+          "Open: $($open.MainWindowTitle)"
+      - uses: actions/upload-artifact@v4
         if: always()
+        with: { name: installed, path: windows/out, if-no-files-found: ignore }
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: windows/package-lock.json }
+      - run: npm ci
+      - run: node tools/fetch-models.js
+      - name: Open, edit and export a film
         run: npm run smoke
       - name: Tests
         if: always()
         run: npm test
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: pictures
-          path: windows/out
+        with: { name: pictures, path: windows/out, if-no-files-found: ignore }

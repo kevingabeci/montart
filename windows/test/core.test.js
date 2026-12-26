@@ -20,7 +20,7 @@ import { Story } from "../src/core/story.js";
 const WINDOWS = process.platform === "win32";
 let dir;
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "montart-core-")); });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
 const at = (...p) => path.join(dir, ...p);
 const put = (text, ...p) => { writeAtomic(Buffer.from(text), at(...p)); return at(...p); };
 const link = (target, ...p) => fs.symlinkSync(target, at(...p), WINDOWS && fs.statSync(target).isDirectory() ? "junction" : undefined);

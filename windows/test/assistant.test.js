@@ -11,7 +11,7 @@ import { FFMPEG } from '../src/main/ffmpeg.js'
 
 let dir
 beforeEach(() => { dir = mkdtempSync(path.join(tmpdir(), 'mt-')) })
-afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => { rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) })
 const put = (f, s = 'x') => { const p = path.join(dir, f); mkdirSync(path.dirname(p), { recursive: true }); writeFileSync(p, s, { mode: 0o755 }); return p }
 const shim = to => `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${to}" %*\r\n`
 const JS = 'node_modules\\@openai\\codex\\bin\\codex.js', win = more => ({ platform: 'win32', folders: [dir], ...more })

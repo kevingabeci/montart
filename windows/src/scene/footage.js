@@ -364,7 +364,6 @@ export class Shaders {
     }
     const four = (v) => [0, 1, 2, 3].map((i) => v[i] ?? 0);
     this.card.use(p, { In_a: four(values[0]), In_b: four(values[1]), In_c: four(values[2]), In_d: four(values[3]), In_size: [width, height], In_t: t });
-    this.card.draw();
-    return this.card.canvas;
+    return this.card.draw();
   }
 }

@@ -46,15 +46,39 @@ const FX = {
     for (int i = 0; i < 8; i++) { ivec3 e = ivec3(i & 1, (i >> 1) & 1, i >> 2); vec3 w = mix(1.0 - f, f, vec3(e)); s += texelFetch(table, min(o + e, m), 0) * w.x * w.y * w.z; } made = mix(re(v), s * v.a, k); }`,
 };
 
+/** Ways to get pictures to the card and back, best first. Without a proper graphics chip Windows can hand back an empty picture and
+ *  say nothing, so the ways are tried with known colours, once. The last one copies every point itself. */
+export const WAYS = [{ deep: true, copied: false }, { deep: false, copied: false }, { deep: false, copied: true }];
+let best = null;
+function works(way) {
+  let card = null;
+  try {
+    card = new Card(way);
+    // Small sheets are kept in memory and large ones on the card, and either can go wrong.
+    return [[320, 180, true], [1280, 720, false]].every(([w, h, willReadFrequently]) => {
+      const [a, b] = [0, 1].map(() => new OffscreenCanvas(w, h).getContext('2d', { colorSpace: 'srgb', colorType: 'float16', willReadFrequently }));
+      a.fillStyle = '#ff2000'; a.fillRect(0, 0, w, h / 2); a.fillStyle = '#0080ff'; a.fillRect(0, h / 2, w, h / 2);
+      b.drawImage(card.effect('invert', [a.canvas]), 0, 0);
+      return [[0.25, [0, 223, 255, 255]], [0.75, [255, 127, 0, 255]]].every(([y, c]) => { const d = b.getImageData(w >> 1, Math.floor(h * y), 1, 1).data; return c.every((v, i) => Math.abs(d[i] - v) < 5); });
+    });
+  } catch { return false; } finally { card?.close(); }
+}
+function bestWay() {
+  if (best) return best;
+  best = WAYS.find(works) ?? WAYS.at(-1);
+  if (best !== WAYS[0]) console.info(`effects: drawn in way ${WAYS.indexOf(best) + 1} of ${WAYS.length}, as this graphics card gives back empty pictures otherwise`);
+  return best;
+}
+
 /** The graphics card: takes canvases, gives a canvas of its own, which the next call draws over. */
 export class Card {
-  constructor() { this.programs = new Map(); this.tables = new Map(); this.#open(); }
+  constructor(way = bestWay()) { this.way = way; this.programs = new Map(); this.tables = new Map(); this.#open(); }
   #open() {
     this.canvas = new OffscreenCanvas(2, 2);
     const gl = this.canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     if (!gl) throw new EditError('this PC has no graphics card for effects and shaders');
     this.gl = gl; this.programs.clear(); this.tables.clear(); this.textures = [];
-    this.deep = !!gl.getExtension('EXT_color_buffer_half_float') || !!gl.getExtension('EXT_color_buffer_float');
+    this.deep = this.way.deep && (!!gl.getExtension('EXT_color_buffer_half_float') || !!gl.getExtension('EXT_color_buffer_float'));
     gl.disable(gl.BLEND); gl.disable(gl.DITHER);
     this.most = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), ...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
   }
@@ -100,7 +124,20 @@ export class Card {
     const gl = this.gl;
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (gl.isContextLost()) throw new EditError('the graphics card stopped; the effect or shader may ask too much of it');
-    return this.canvas;
+    return this.way.copied ? this.#copy() : this.canvas;
+  }
+  /** The picture read out of the card point by point. It comes bottom row first and multiplied by its opacity. */
+  #copy() {
+    const gl = this.gl, w = this.canvas.width, h = this.canvas.height, from = new Uint8Array(w * h * 4), to = new ImageData(w, h), d = to.data;
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, from);
+    for (let y = 0, k = 0; y < h; y++) for (let x = 0, j = (h - 1 - y) * w * 4; x < w; x++, j += 4, k += 4) {
+      const a = from[j + 3], m = a ? 255 / a : 0;
+      d[k] = from[j] * m; d[k + 1] = from[j + 1] * m; d[k + 2] = from[j + 2] * m; d[k + 3] = a;
+    }
+    this.flat ??= new OffscreenCanvas(2, 2).getContext('2d', { willReadFrequently: true });
+    if (this.flat.canvas.width !== w || this.flat.canvas.height !== h) { this.flat.canvas.width = w; this.flat.canvas.height = h; }
+    this.flat.putImageData(to, 0, 0);
+    return this.flat.canvas;
   }
   #run(name, sources, values, w = sources[0].width, h = sources[0].height) {
     const gl = this.gl;
@@ -114,7 +151,8 @@ export class Card {
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       } else gl.bindTexture(gl.TEXTURE_2D, this.textures[i]);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, s);
+      if (this.way.copied) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, s.getContext('2d').getImageData(0, 0, s.width, s.height));
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, s);
       gl.uniform1i(gl.getUniformLocation(p, 'abc'[i]), i);
     });
     return p;

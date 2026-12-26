@@ -213,6 +213,7 @@ test('a normal simulation is made quickly', (t) => {
     s.take.go(s.take.last);
     const took = (performance.now() - start) / 1000;
     t.diagnostic(`${o.seconds ?? 5} s of ${kind} took ${took.toFixed(2)} s`);
-    less(took, 10, kind);
+    // GitHub's machines are slower than a PC and their speed varies.
+    less(took, process.env.CI ? 25 : 10, kind);
   }
 });
