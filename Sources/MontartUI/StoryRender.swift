@@ -43,7 +43,8 @@ enum StoryRender {
             if item.turn != 0 { ctx.rotate(by: -item.turn * along * .pi / 180) }
             ctx.scaleBy(x: scale, y: scale)
             let color = NSColor(hexText: item.color).cgColor
-            var box = CGRect(x: -item.w * size.width / 2, y: -item.h * size.height / 2, width: item.w * size.width, height: item.h * size.height)
+            let wide = CGFloat(item.w) * size.width, tall = CGFloat(item.h) * size.height
+            var box = CGRect(x: -wide / 2, y: -tall / 2, width: wide, height: tall)
             // A bar grows along its long side, from the left or from the bottom.
             if item.move == "grow" { if box.width >= box.height { box.size.width *= ease } else { box.size.height *= ease } }
             func paint(_ path: CGPath) {
@@ -85,7 +86,8 @@ enum StoryRender {
                 let (s, rect) = letters(item, since: since, size: size)
                 NSGraphicsContext.saveGraphicsState()
                 NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-                s.draw(with: CGRect(x: -item.w * size.width / 2, y: -rect.height / 2, width: item.w * size.width, height: rect.height), options: [.usesLineFragmentOrigin, .usesFontLeading])
+                let wide = CGFloat(item.w) * size.width
+                s.draw(with: CGRect(x: -wide / 2, y: -rect.height / 2, width: wide, height: rect.height), options: [.usesLineFragmentOrigin, .usesFontLeading])
                 NSGraphicsContext.restoreGraphicsState()
             }
             ctx.restoreGState()

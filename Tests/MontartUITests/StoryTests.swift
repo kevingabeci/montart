@@ -165,6 +165,11 @@ final class StoryTests: XCTestCase {
         try m.changeStory { s in s.cards = (0..<50).map { i in var c = card; c.id = "a\(i)"; c.say = "Line \(i)."; return c } }
         do { try await SoundShelf.$forAgent.withValue(true) { try await m.makeFilm() }; XCTFail("it was made") } catch { XCTAssertTrue(error.localizedDescription.contains("press Make the Film")) }
         XCTAssertEqual(m.shelf.made, 0, "refused before anything is bought")
+        // One letter on screen can be thousands to pay for.
+        let heavy = "e" + String(repeating: "\u{301}", count: 5000)
+        XCTAssertThrowsError(try Story.cards(.arr([.object(["say": .str(heavy), "items": .arr([.object(["kind": .str("circle"), "w": .num(0.2)])])])]))) { XCTAssertTrue($0.localizedDescription.contains("1200 letters")) }
+        do { _ = try await SoundShelf.$forAgent.withValue(true) { try await m.shelf.voice(heavy, speaker: Story.george) }; XCTFail("it was said") } catch { XCTAssertTrue(error.localizedDescription.contains("more ElevenLabs sound")) }
+        XCTAssertEqual(m.shelf.made, 0)
         var refused = false
         await SoundShelf.$forAgent.withValue(true) { for i in 0..<45 { do { _ = try await m.shelf.effect("pop \(i)", seconds: 0.5) } catch { refused = true } } }
         XCTAssertTrue(refused); XCTAssertEqual(m.shelf.made, 40)

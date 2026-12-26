@@ -80,7 +80,7 @@ public final class SoundShelf: @unchecked Sendable {
         let t: Task<(file: String, about: JSON?), Error> = try lock.withLock {
             if let t = making[k] { return t }
             if Self.forAgent {
-                let n = kind == "voice" ? body["text"]?.string?.count ?? 0 : 0
+                let n = kind == "voice" ? body["text"]?.string?.unicodeScalars.count ?? 0 : 0
                 if asked + 1 > Self.mostSounds || letters + n > Self.mostLetters { throw EditError(Self.tooMuch) }
                 asked += 1; letters += n
             }
@@ -308,6 +308,6 @@ extension Story {
     }
     /// Letters that still have to be spoken, each one ElevenLabs credit.
     func letters(_ shelf: SoundShelf) -> Int {
-        !voice || speaker == "mac" ? 0 : cards.map(\.say).filter { !$0.isEmpty && !shelf.has("voice", SoundShelf.words($0, speaker)) }.reduce(0) { $0 + $1.count }
+        !voice || speaker == "mac" ? 0 : cards.map(\.say).filter { !$0.isEmpty && !shelf.has("voice", SoundShelf.words($0, speaker)) }.reduce(0) { $0 + $1.unicodeScalars.count }
     }
 }

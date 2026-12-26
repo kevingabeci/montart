@@ -95,7 +95,7 @@ public struct Story: Equatable {
             var k = StoryCard(id: "")
             if let id = c["id"]?.string, id.range(of: "^a[0-9]{1,6}$", options: .regularExpression) != nil, !out.contains(where: { $0.id == id }) { k.id = id }
             k.say = c["say"]?.string ?? ""
-            if k.say.count > 1200 { throw bad("say at most 1200 letters") }
+            if k.say.unicodeScalars.count > 1200 { throw bad("say at most 1200 letters") }
             if let h = c["hold"], !h.isNull { k.hold = try num(h, "hold", 0.5, 30, 3) }
             k.back = try (c["back"]?.array ?? c["back"].map { [$0] } ?? []).prefix(2).map { try colour($0, "#111113") }
             if k.back.isEmpty { k.back = ["#111113"] }
