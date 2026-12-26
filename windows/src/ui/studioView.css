@@ -1,0 +1,79 @@
+/* An animation being made. What it shares with New Video is in storyView.css. */
+.studio { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.studio .studio-name { position: absolute; left: 50%; top: 50%; width: 320px; max-width: 30%; transform: translate(-50%, -50%); border: 0; background: none; text-align: center; font-weight: 600; }
+.studio .studio-name:focus { background: var(--field); }
+.studio-body { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
+.studio-left { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.studio-stage { flex: 1; min-height: 0; position: relative; display: grid; place-items: center; container-type: size; }
+.studio-stage > * { grid-area: 1 / 1; }
+.studio-frame { position: relative; width: min(100cqw, calc(100cqh * var(--ratio, 1.7778))); aspect-ratio: var(--ratio, 1.7778); border-radius: 10px; }
+.studio-frame.faint { opacity: .35; }
+.studio-frame.clear { background: repeating-conic-gradient(rgb(255 255 255 / .1) 0 25%, transparent 0 50%) 0 0 / 28px 28px; }
+.studio-picture { display: block; width: 100%; height: 100%; border-radius: 10px; }
+.studio-outline { position: absolute; inset: 0; pointer-events: none; }
+.studio-outline > * { position: absolute; inset: 0; pointer-events: auto; }
+.studio-over { z-index: 1; }
+.studio-trouble { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; max-width: 460px; max-height: 100cqh; overflow: auto; padding: 18px; }
+.studio-trouble p { margin: 0; }
+.studio-words { user-select: text; white-space: pre-wrap; overflow-wrap: anywhere; }
+.studio-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.studio-row:empty { display: none; }
+
+.studio-panel { width: 356px; flex: none; min-height: 0; display: flex; flex-direction: column; overflow: hidden; transition: width var(--spring); }
+.studio-panel.wide { width: 620px; }
+.studio-panel.bare { padding-top: 12px; }
+.studio .story-page { gap: 14px; }
+.studio-settings { gap: 14px; }
+.studio-setting { display: flex; flex-direction: column; gap: 5px; }
+.studio-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.studio-line input[type="color"] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; }
+.studio-line input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+.studio-line input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.studio-file { display: flex; align-items: center; gap: 8px; }
+.studio-file code { font-family: var(--mono); }
+.studio-file > span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-good { display: flex; align-items: center; gap: 6px; color: var(--coral); }
+.studio-finding { display: flex; flex-direction: column; gap: 3px; padding: 10px; border-radius: 9px; background: rgb(255 255 255 / .07); text-align: left; }
+.studio-finding:hover { background: rgb(255 255 255 / .11); }
+.studio-finding strong { color: var(--dim); }
+.studio-finding.serious strong { color: var(--coral); }
+
+.studio-script { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 10px 10px; }
+.studio-script-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 10px 0; }
+.script { position: relative; flex: 1; min-height: 0; border-radius: 9px; background: #0a0a0b; overflow: hidden; }
+.script-colours, textarea.script-field {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 10px 8px; border: 0; border-radius: 9px; background: none; resize: none;
+  font: 400 12.5px/1.4 var(--mono); letter-spacing: 0; tab-size: 4; white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: scroll; font-variant-ligatures: none;
+}
+.script-colours { color: #e9e9ee; pointer-events: none; }
+textarea.script-field { color: transparent; caret-color: var(--coral); }
+.script-field::selection { background: rgb(255 106 92 / .35); color: transparent; }
+.script-word { color: #ff8a7e; }
+.script-call { color: #ffd27a; }
+.script-number { color: #9fd8ff; }
+.script-string { color: #b7e39a; }
+.script-comment { color: #85858d; }
+
+.studio-controls { flex: none; height: 74px; display: flex; align-items: center; gap: 12px; }
+.studio-controls.off { opacity: .4; }
+.studio-time { white-space: nowrap; }
+.studio-seek { position: relative; flex: 1; align-self: stretch; touch-action: none; }
+.studio-seek i { position: absolute; display: block; }
+.studio-rail, .studio-done { left: 0; top: calc(50% - 2.5px); height: 5px; border-radius: 3px; background: rgb(255 255 255 / .14); }
+.studio-rail { width: 100%; }
+.studio-seek .studio-done { background: var(--coral); }
+.studio-knob { top: calc(50% - 6.5px); width: 13px; height: 13px; margin-left: -6.5px; border-radius: 50%; background: #fff; }
+.studio-cut { top: calc(50% - 6.5px); width: 1.5px; height: 13px; background: rgb(255 255 255 / .5); }
+.studio-mark { top: calc(50% - 14px); width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--yellow); }
+
+.studio-start { place-self: stretch; border-radius: 10px; background: rgb(17 17 19 / .6); overflow-y: auto; }
+.studio-or { padding-top: 18px; }
+.studio-pick { margin-top: -8px !important; }
+.studio-examples { width: 100%; max-width: 860px; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px 14px; }
+.studio-example { display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.studio-example strong { font-weight: 500; }
+.studio-example > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.studio-poster { position: relative; height: 108px; border-radius: 9px; background: rgb(255 255 255 / .06); overflow: hidden; }
+.studio-poster canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.studio-example:hover .studio-poster::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--coral); border-radius: 9px; }
+.studio-yourself { margin-top: 6px; }

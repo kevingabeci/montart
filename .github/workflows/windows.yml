@@ -1,0 +1,41 @@
+name: Windows
+on:
+  push:
+    branches: [main, windows]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: windows/package-lock.json
+      - run: npm ci
+      - run: node tools/fetch-models.js
+      - run: npm run dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Montart-Windows
+          path: windows/dist/*.exe
+          if-no-files-found: error
+      - name: Open, edit and export a film
+        if: always()
+        run: npm run smoke
+      - name: Tests
+        if: always()
+        run: npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: windows/out

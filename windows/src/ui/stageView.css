@@ -1,0 +1,54 @@
+.stage { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; overflow: visible; }
+.stage-picture { position: relative; background: #000; border-radius: var(--radius-stage); overflow: hidden; box-shadow: 0 18px 50px rgb(0 0 0 / .65); }
+.stage-picture canvas, .stage-picture video { display: block; }
+.film, .wiped, .side-by-side, .stage-press, .stage-film { position: absolute; inset: 0; }
+.stage-press > canvas, .stage-film > canvas, .stage-film > video { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+.side-by-side > div { position: relative; min-width: 0; }
+.wiped { touch-action: none; }
+.wipe-line { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+.stage-label { position: absolute; top: 10px; left: 10px; padding: 5px 10px; border-radius: 8px; background: rgb(0 0 0 / .7); font-weight: 600; pointer-events: none; }
+.wiped > .stage-label:last-child { left: auto; right: 10px; }
+.drawing { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; touch-action: none; }
+.drawing.takes { pointer-events: auto; cursor: crosshair; }
+.drawing path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.stage-busy { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.draw-toolbar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 4px; border-radius: 12px; }
+.draw-colour { width: 24px; height: 24px; display: grid; place-items: center; }
+.draw-colour span { width: 14px; height: 14px; border-radius: 50%; background: var(--colour); }
+.draw-colour.on span { box-shadow: 0 0 0 1px #111113, 0 0 0 3px #fff; }
+.text-handles { position: absolute; inset: 0; pointer-events: none; }
+.text-handle { position: absolute; transform: translate(-50%, -50%); pointer-events: auto; cursor: move; touch-action: none; border-radius: 6px; border: 1.5px dashed var(--coral); }
+
+.controls { position: relative; height: 100%; }
+.clock, .transport, .controls-end { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; }
+.clock { left: 14px; gap: 10px; align-items: baseline; line-height: 66px; white-space: nowrap; }
+.clock-now { font: 300 34px/66px var(--font-display); font-variant-numeric: tabular-nums; }
+.clock-all { font-size: 14px; }
+.transport { left: 50%; transform: translateX(-50%); gap: 22px; }
+.transport .plain:hover { opacity: .8; }
+.play { width: 54px; height: 54px; border-radius: 50%; background: #fff; color: #000; display: grid; place-items: center; transition: transform .1s ease-out; }
+.play:active { transform: scale(.93); }
+.controls-end { right: 0; gap: 8px; }
+.speeds { display: flex; padding: 3px; border-radius: 10px; background: var(--well); }
+.speeds button { height: 26px; padding: 0 10px; border-radius: 7px; font-weight: 500; color: var(--dim); }
+.speeds button.on { background: #fff; color: #000; }
+
+.compare-bar { height: 100%; display: flex; align-items: center; gap: 14px; padding: 0 16px; }
+.compare-how { width: 220px; flex: none; }
+.compare-bar .picker-row { width: 200px; flex: none; }
+.compare-bar .picker { flex: 1; }
+
+.edit-bar { height: 36px; display: flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: var(--radius-bar); }
+.bar-line { flex: none; width: 1px; height: 18px; margin: 0 4px; background: var(--line); }
+/* Dropped, not cut short, when the window is narrow. */
+.edited-place { flex: 1; min-width: 4px; height: 20px; overflow: hidden; display: flex; flex-wrap: wrap; justify-content: flex-end; }
+.edited-place::before { content: ""; flex: 1 0 0; height: 20px; }
+.edited { flex: none; line-height: 20px; padding-right: 6px; white-space: nowrap; }
+.zoom-popover { width: 260px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.zoom-row { display: flex; flex-direction: column; gap: 2px; }
+/* A narrow window drops the drawings beside words first, then the bar can be moved sideways. */
+.edit-bar { overflow-x: auto; scrollbar-width: none; }
+.edit-bar > * { flex-shrink: 0; }
+.edit-bar > .edited-place { flex-shrink: 1; }
+@media (max-width: 1240px) { .edit-bar > .chip:not(.icon-button) > .icon { display: none; } .edit-bar > .chip:not(.icon-button) { padding-left: 7px; padding-right: 7px; } }

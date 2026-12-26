@@ -1,0 +1,6 @@
+.shape-editor { position: absolute; inset: 0; touch-action: none; user-select: none; }
+.shape-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.shape-fill { fill: var(--coral); fill-opacity: .18; stroke: none; }
+.shape-line { fill: none; stroke: var(--coral); stroke-width: 2; }
+.shape-dot { position: absolute; left: -12.5px; top: -12.5px; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; }
+.shape-dot span { width: 13px; height: 13px; box-sizing: border-box; border-radius: 50%; background: #fff; border: 2px solid var(--coral); }

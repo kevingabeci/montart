@@ -1,0 +1,18 @@
+.logo-mark { display: block; flex: none; }
+.wordmark { display: flex; align-items: center; gap: 8px; }
+.wordmark-name { font-size: 15px; font-weight: 700; }
+.accounts { display: flex; flex-direction: column; gap: 16px; width: 480px; max-width: 100%; padding: 24px; }
+.accounts-top { display: flex; align-items: center; gap: 10px; }
+.accounts-title { font: 600 20px/1.2 var(--font-display); }
+.account-card { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 14px; background: var(--field); border-radius: 12px; }
+.account-card .segmented { align-self: flex-start; }
+.account-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.account-name, .agents-switch .toggle-label { font-size: 15px; font-weight: 600; }
+.account-state { display: inline-flex; align-items: center; gap: 5px; }
+.account-buttons:empty { display: none; }
+.accounts-end { display: flex; justify-content: flex-end; }
+.link { color: var(--coral); }
+.link:hover { text-decoration: underline; }
+.greeting { display: flex; flex-direction: column; gap: 12px; width: 340px; padding: 20px; }
+.greeting-title { font-size: 17px; font-weight: 600; }
+.story-bar-row > .wordmark { padding-left: 16px; }

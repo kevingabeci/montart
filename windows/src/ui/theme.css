@@ -1,0 +1,32 @@
+/* The approved look, from Theme.swift: black window, the film's colours glowing behind it, coral notes. */
+:root {
+  color-scheme: dark;
+  --coral: #ff6a5c;
+  --dim: #b8b8be;
+  --text: #f4f4f5;
+  --black: #000;
+  --green: #30d158;
+  --yellow: #ffd60a;
+  --panel: rgb(17 17 19 / .88);
+  --panel-line: rgb(255 255 255 / .07);
+  --popover: #1e1e21;
+  --sheet: #1e1e20;
+  --chip-on: #38383c;
+  --chip-hover: rgb(255 255 255 / .1);
+  --field: rgb(255 255 255 / .06);      /* cards and fields inside a panel */
+  --field-strong: rgb(255 255 255 / .1);
+  --line: rgb(255 255 255 / .1);
+  --well: #1b1b1e;                      /* the speed buttons stand in it */
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  --size: 13px;
+  --radius-panel: 14px;
+  --radius-stage: 12px;
+  --radius-bar: 10px;
+  --radius-chip: 8px;
+  --gap: 12px;
+  --spring: 380ms linear(0, .035 4.600%, .135 9.700%, .555 23.500%, .751 31%, .899 38.700%, .996 46.800%, 1.022 51%, 1.036 56%, 1.037 63%, 1.010 82%, 1);
+  --quick: 140ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) { :root { --spring: 0ms; --quick: 0ms; } }

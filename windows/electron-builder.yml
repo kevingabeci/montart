@@ -1,0 +1,63 @@
+# Builds the two Windows files: an installer for one person, without admin rights, and a program that needs no installing.
+# On Windows: npm ci, node tools/fetch-models.js, npm run dist. From a Mac or Linux it works too; tools/before-pack.cjs then
+# fetches the Windows ffmpeg that npm did not.
+appId: com.kevingabeci.montart
+productName: Montart
+copyright: Copyright © 2026 KG Labs
+directories:
+  output: dist
+  buildResources: assets
+asar: true
+npmRebuild: false
+nodeGypRebuild: false
+beforePack: tools/before-pack.cjs
+electronLanguages: [en-US]
+files:
+  - package.json
+  - LICENSES.md
+  - src/**/*
+  - assets/**/*
+  - "!**/*.map"
+  - "!**/*.d.ts"
+  - "!node_modules/ffmpeg-static/{ffmpeg,ffmpeg.LICENSE,ffmpeg.README,example.js}"
+  - "!node_modules/ffprobe-static/bin/darwin/**"
+  - "!node_modules/ffprobe-static/bin/linux/**"
+  - "!node_modules/ffprobe-static/bin/win32/ia32/**"
+  - "!node_modules/@mediapipe/tasks-vision/vision_bundle.cjs"
+  - "!node_modules/@mediapipe/tasks-vision/wasm/mask_tracker_*"
+# Windows cannot start a program from inside the archive. ffmpeg and ffprobe stay separate programs (see LICENSES.md).
+asarUnpack:
+  - node_modules/ffmpeg-static/ffmpeg.exe
+  - node_modules/ffprobe-static/bin/win32/x64/ffprobe.exe
+extraFiles:
+  - montart-mcp.cmd
+  - LICENSES.md
+  - from: node_modules/ffmpeg-static/ffmpeg.exe.LICENSE
+    to: ffmpeg.LICENSE.txt
+fileAssociations:
+  - ext: montart
+    name: Montart Project
+    description: Montart Project
+    role: Editor
+win:
+  icon: assets/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  packElevateHelper: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Montart
+  # What the person made stays when Montart is removed.
+  deleteAppDataOnUninstall: false
+  artifactName: Montart-Setup-${version}.${ext}
+portable:
+  requestExecutionLevel: user
+  artifactName: Montart-Portable-${version}.${ext}
+publish: null

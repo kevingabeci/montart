@@ -1,0 +1,13 @@
+.words-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; }
+.words-choices { width: 100%; padding: 0 10px; }
+.words-choices .chip { flex: 1; height: 24px; background: rgb(255 255 255 / .1); color: var(--text); font-weight: 400; }
+.words-scroll { flex: 1; align-self: stretch; min-height: 0; overflow-y: auto; }
+.words-text { padding: 4px 13px; min-height: 100%; font-size: 16px; line-height: 25px; color: #8f8f96; white-space: pre-wrap; overflow-wrap: break-word; cursor: text; outline: none; }
+.words-text ::selection { background: rgb(255 106 92 / .45); color: #fff; }
+.words-text .said { color: #f4f4f5; }
+.words-text .now { background: var(--coral); color: #000; }
+.words-foot { padding-bottom: 10px; }
+.words-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-size: 13px; }
+.words-progress { align-self: stretch; display: flex; padding: 0 30px; }
+.words-say { padding: 0 20px; text-align: center; }
+.fix-word { display: flex; flex-direction: column; gap: 14px; width: 300px; padding: 20px; }

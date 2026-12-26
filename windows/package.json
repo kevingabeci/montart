@@ -1,0 +1,28 @@
+{
+  "name": "montart",
+  "productName": "Montart",
+  "version": "0.1.0",
+  "description": "A free video editor with an AI editor inside, for Windows",
+  "license": "MIT",
+  "author": "KG Labs",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
+    "smoke": "node tools/smoke.js",
+    "dist": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "^1.5.0",
+    "@rive-app/canvas": "^2.61.0",
+    "ffmpeg-static": "^5.3.0",
+    "ffprobe-static": "^3.1.0"
+  }
+}

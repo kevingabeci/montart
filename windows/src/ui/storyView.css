@@ -1,0 +1,87 @@
+/* New Video, in the same places as the editor: picture, side panel, controls and timeline. */
+.story { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.story-bar, .studio-bar { position: relative; height: 52px; flex: none; }
+.story-bar-row { position: absolute; inset: 0; display: flex; align-items: center; gap: 6px; padding-right: 16px; }
+.story-title { position: absolute; left: 50%; top: 50%; max-width: 380px; transform: translate(-50%, -50%); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-close { margin-left: 6px; }
+.spring { flex: 1; }
+.story-progress { flex: none; width: 110px; }
+.story-body { flex: 1; min-height: 0; display: flex; gap: 12px; padding: 0 12px 12px; }
+.story.begun .story-body { padding-bottom: 0; }
+.story:not(.begun) > .story-controls, .story:not(.begun) > .story-timeline, .story:not(.begun) .story-panel { display: none; }
+.story-stage { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; }
+.story-picture { display: block; width: min(100cqw, calc(100cqh * var(--ratio, 1.7778))); aspect-ratio: var(--ratio, 1.7778); border-radius: 10px; }
+
+.story-panel { width: 320px; flex: none; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.story-tabs { flex: none; display: flex; margin: 10px; padding: 3px; border-radius: 10px; background: rgb(0 0 0 / .5); }
+.story-tabs > .chip { flex: 1; }
+.story-none { margin: 30px 0 0; text-align: center; color: var(--dim); }
+.story-page { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.story-page > * { flex: none; }
+.story-page p { margin: 0; user-select: text; }
+.story-page strong, .story-bar strong, .studio strong { font-weight: 600; }
+.story-page hr { width: 100%; height: 1px; margin: 0; border: 0; background: var(--line); }
+.story-page .chip { align-self: flex-start; }
+.story-page .picker-row { justify-content: space-between; }
+.story-page > .region > .picker, .story-page > .picker { align-self: stretch; }
+.story-page.off { opacity: .4; }
+.story-pickers, .story-sounds, .story-money, .studio-settings, .studio-problems { display: flex; flex-direction: column; gap: 12px; }
+.story-pickers:empty, .story-sounds:empty, .story-money:empty { display: none; }
+.story-sound { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
+.story-sound > span { padding-top: 5px; overflow-wrap: anywhere; }
+
+textarea.writing {
+  display: block; width: 100%; resize: none; border: 0; border-radius: 10px; padding: 10px; background: rgb(255 255 255 / .09); line-height: 1.35;
+  field-sizing: content; min-height: calc(var(--least) * 1.35em + 20px); max-height: calc(var(--most) * 1.35em + 20px);
+}
+textarea.writing.small { border-radius: 8px; padding: 8px; min-height: calc(var(--least) * 1.35em + 16px); max-height: calc(var(--most) * 1.35em + 16px); }
+textarea.writing.idea { max-width: 540px; padding: 14px; border-radius: 12px; font-size: 15px; min-height: calc(var(--least) * 1.35em + 28px); max-height: calc(var(--most) * 1.35em + 28px); }
+
+/* Before there are cards: the question. */
+.story-stage > .story-start { place-self: stretch; border-radius: 10px; background: rgb(17 17 19 / .6); overflow-y: auto; }
+.story-start { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px; }
+.story-start > * { flex: none; }
+.story-start.middle { justify-content: safe center; }
+.story-start p { margin: 0; }
+.story-question { margin: 0; font: 600 24px/1.2 var(--font-display); text-align: center; }
+.story-choices { display: flex; align-items: center; gap: 8px; }
+.kinds { display: flex; gap: 10px; width: 100%; max-width: 540px; }
+.kind { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 11px; padding: 12px; border-radius: 11px; background: rgb(255 255 255 / .04); text-align: left; }
+.kind:hover { background: rgb(255 255 255 / .08); }
+.kind.on { background: rgb(255 255 255 / .12); box-shadow: inset 0 0 0 1.5px var(--coral); }
+.kind-icon { flex: none; width: 22px; display: grid; place-items: center; color: var(--dim); }
+.kind.on .kind-icon { color: var(--coral); }
+.kind-words { display: flex; flex-direction: column; gap: 2px; }
+
+.story-controls { position: relative; flex: none; height: 66px; margin: 0 12px; }
+.story-controls.off { opacity: .4; }
+.story-times, .story-tools, .story-buttons { position: absolute; inset: 0 auto 0 0; display: flex; align-items: center; }
+.story-times { align-items: baseline; gap: 10px; padding: 10px 0 0 14px; }
+.story-tools { left: auto; right: 0; gap: 2px; }
+.story-buttons { left: 50%; transform: translateX(-50%); gap: 22px; }
+.story-time { font: 300 34px/1.2 var(--font-display); }
+.story-about { font-size: 14px; }
+.story-play { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: #fff; color: #000; transition: transform var(--spring); }
+.story-play:active { transform: scale(.94); }
+.story-play.small { flex: none; width: 46px; height: 46px; }
+.story-step { padding: 4px; }
+
+.story-timeline { position: relative; flex: none; height: 232px; margin: 0 12px 12px; overflow: hidden; }
+.story-lane { position: absolute; display: flex; align-items: center; font-size: 12px; font-weight: 500; }
+.story-lanes > * { position: absolute; }
+.story-empty { border-radius: 6px; background: rgb(255 255 255 / .04); }
+.story-soon { display: grid; place-items: center; }
+.story-card { display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: rgb(255 255 255 / .06); }
+.story-card.on::after { content: ""; position: absolute; inset: 0; border: 2px solid #fff; border-radius: 6px; }
+.story-thumb { display: block; }
+.story-say { display: flex; align-items: center; padding: 0 6px; overflow: hidden; border-radius: 6px; background: rgb(255 255 255 / .13); font-size: 11px; line-height: 1.3; text-align: left; }
+.story-say > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.story-fx { display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 4px; background: #ffb38a; color: #000; font-size: 11px; }
+.story-fx > span { flex: 1; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.story-music { padding: 0 6px; border-radius: 5px; background: #8ab4ff; color: #000; font-size: 11px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.story-tick { font-size: 11px; line-height: 1.2; pointer-events: none; }
+/* The ruler is the handle for the playhead. */
+.story-ruler { position: absolute; top: 0; height: 26px; touch-action: none; }
+.story-head { position: absolute; left: -1px; top: 16px; width: 2px; height: 208px; border-radius: 1px; background: #fff; pointer-events: none; }
+.story-head > i { position: absolute; left: -4px; top: -4px; width: 10px; height: 14px; border-radius: 4px; background: #fff; }
+[hidden] { display: none !important; }

@@ -1,0 +1,83 @@
+.root { position: absolute; inset: 0; background: #000; overflow: hidden; }
+[hidden] { display: none !important; }
+.glow { position: absolute; left: 0; right: 0; top: 0; height: 660px; opacity: .58; pointer-events: none; mask-image: linear-gradient(#fff 0%, #fff 50%, transparent 100%); }
+.glow canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.places, .place { position: absolute; inset: 0; }
+.place { animation: none; }
+.place.from-far { animation: from-far var(--spring); }
+.place.from-near { animation: from-near var(--spring); }
+@keyframes from-far { from { opacity: 0; transform: scale(.985); } }
+@keyframes from-near { from { opacity: 0; transform: scale(1.03); } }
+.message { position: absolute; top: 56px; left: 50%; max-width: min(720px, calc(100vw - 80px)); padding: 10px 16px; border-radius: 10px; font-weight: 500; z-index: 90; pointer-events: none; opacity: 0; transform: translate(-50%, -60px); transition: opacity var(--quick), transform var(--spring); }
+.message.shown { opacity: 1; transform: translate(-50%, 0); }
+.drop-frame { position: absolute; inset: 6px; border: 2px solid var(--coral); border-radius: 16px; pointer-events: none; z-index: 85; }
+.opening { transition: opacity .18s ease-out; }
+.opening.leaving { opacity: 0; pointer-events: none; }
+
+/* The window has no bar of its own: the top row moves it, and Windows puts its three buttons at the right. */
+.top-bar, .title-drag, .story-bar, .studio-bar { -webkit-app-region: drag; }
+:is(.top-bar, .story-bar, .studio-bar) :is(button, a, input, textarea, select) { -webkit-app-region: no-drag; }
+/* Room for Windows' three buttons: those of the window itself where it has them, else the ones drawn here. */
+.root { --window-buttons: max(var(--drawn-buttons, 0px), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); }
+.root.draws-buttons { --drawn-buttons: 138px; }
+.story-bar .story-bar-row, .studio-bar .story-bar-row { padding-right: calc(var(--window-buttons) + 16px); }
+.window-buttons { position: absolute; top: 0; right: 0; z-index: 100; display: flex; -webkit-app-region: no-drag; }
+.window-buttons button { width: 46px; height: 32px; display: grid; place-items: center; color: #fff; }
+.window-buttons button:hover { background: rgb(255 255 255 / .1); }
+.window-buttons button:active { background: rgb(255 255 255 / .06); }
+.window-buttons button:last-child:hover { background: #c42b1c; }
+.window-buttons svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; }
+.window-buttons.quiet { color: var(--dim); }
+.title-drag { position: absolute; left: 0; right: 0; top: 0; height: 40px; }
+.top-bar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr); align-items: center; gap: 10px; height: 52px; flex: none; padding-right: calc(var(--window-buttons) + 16px); }
+.top-left, .top-right, .top-title { display: flex; align-items: center; min-width: 0; }
+.top-left { gap: 4px; padding-left: calc(env(titlebar-area-x, 0px) + 16px); }
+.top-title { gap: 8px; max-width: 340px; padding-left: var(--window-buttons); box-sizing: content-box; }
+.top-title .plain { white-space: nowrap; }
+.top-right { gap: 6px; justify-content: flex-end; }
+@media (max-width: 1300px) { .top-title { padding-left: 0; } }
+
+.editor { display: flex; flex-direction: column; }
+.middle { flex: 1; min-height: 0; display: flex; padding: 0 12px; }
+.editor.theatre .middle { padding: 0 12px; }
+.side { flex: none; width: 356px; margin-left: 12px; min-height: 0; display: flex; flex-direction: column; transition: margin-right var(--spring), opacity var(--quick); }
+.side > * { flex: 1; min-height: 0; }
+.side.away { margin-right: -368px; opacity: 0; pointer-events: none; }
+.controls-place { flex: none; height: 66px; padding: 0 12px; }
+.under { flex: none; }
+.edit-bar-place { height: 42px; padding: 0 12px 6px; }
+.timeline-place { height: 232px; margin: 0 12px 12px; overflow: hidden; }
+.compare-place { height: 70px; margin: 0 12px 12px; }
+
+.welcome { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.welcome-bird { position: relative; transform: scale(.86); transition: transform var(--spring); }
+.shown .welcome-bird { transform: none; }
+.welcome-bird .brand-view { position: relative; }
+.welcome-light { --glow: .17; position: absolute; left: 50%; top: 50%; width: 540px; height: 540px; margin: -270px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, var(--coral), transparent 70.7%); opacity: var(--glow); transform: translate(var(--x, 0), var(--y, 0)); transition: opacity var(--spring); }
+.hungry .welcome-light { --glow: .34; }
+.welcome-name { font: 600 34px/1.2 var(--font-display); }
+.welcome-line { font-size: 15px; color: var(--dim); transition: color var(--quick); }
+.hungry .welcome-line { color: #fff; }
+.welcome-buttons { display: flex; gap: 10px; }
+.welcome-note { color: var(--dim); }
+.welcome-list { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 14px; }
+.welcome-list .chip { max-width: 480px; }
+.arrive { opacity: 0; transform: translateY(16px); transition: opacity var(--spring), transform var(--spring); transition-delay: calc(60ms * var(--turn)); }
+.shown .arrive { opacity: 1; transform: none; }
+
+.popover-title { font-size: 14px; font-weight: 600; }
+.history { width: 300px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
+.history-steps { max-height: 320px; display: flex; flex-direction: column; gap: 2px; }
+.history-step { display: flex; gap: 8px; padding: 3px 0; }
+.history-step.undone { opacity: .4; }
+.history-step > :last-child { white-space: nowrap; }
+.films { width: 356px; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.films-grid { display: grid; grid-template-columns: 154px 154px; gap: 14px; padding: 3px; max-height: 430px; overflow-y: auto; scrollbar-width: none; }
+.film-tile { display: flex; flex-direction: column; gap: 5px; text-align: left; color: var(--dim); }
+.film-picture { position: relative; width: 148px; height: 83px; border-radius: 8px; background: var(--field); opacity: .6; transition: opacity var(--quick); }
+.film-picture canvas { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; }
+.film-tile:hover .film-picture, .film-tile.on .film-picture { opacity: 1; }
+.film-tile.on .film-picture { box-shadow: 0 0 0 1px var(--popover), 0 0 0 3px #fff; }
+.film-tile.on { color: #fff; font-weight: 600; }
+.film-name { max-width: 148px; }
+.broken { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
