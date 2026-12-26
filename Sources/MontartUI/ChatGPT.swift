@@ -62,8 +62,8 @@ import MontartCore
     override func cancel() { task?.cancel() }
 
     override func talk() throws -> Talk {
-        guard let codex = Self.find() else { throw EditError("Codex is not on this Mac. Install it, then ask again") }
         if let launch { return CodexTalk(launch) }
+        guard let codex = Self.find() else { throw EditError("Codex is not on this Mac. Install it, then ask again") }
         if !login.signedIn { throw EditError("Connect ChatGPT under Accounts, then ask again") }
         let login = login, home = root.appendingPathComponent("ChatGPT/Codex")
         return CodexTalk {
