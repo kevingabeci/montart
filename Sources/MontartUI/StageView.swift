@@ -70,6 +70,7 @@ struct StageView: View {
                 picture(model.player, model.still)
                 DrawingLayer(model: model, frame: model.frame)
                 if model.canEdit && model.tab == .text && !model.playing { TextHandles(model: model, frame: model.frame) }
+                if model.canEdit && !model.playing && !model.composing && (model.tab == .media || model.selectedOverlay != nil) { OverlayHandles(model: model, frame: model.frame) }
                 if model.shown == nil { BrandView(size: 80, mascot: false, busy: true) }
             }
             .overlay(alignment: .top) { if model.composing { DrawToolbar(model: model).padding(10) } }
@@ -335,6 +336,17 @@ struct EditBar: View {
                 Button("\(db) dB") {
                     model.setClip("gain", db == 0 ? .null : .obj(model.layers.map { .init($0, .int(db)) }))
                 }
+            }
+        }.modifier(BarMenu()).disabled(!model.canEdit)
+        Menu("Clip") {
+            Button("Hold This Picture for 2 Seconds") { model.freeze() }
+            Button(clip?.flip == true ? "Flip Back" : "Flip Left and Right") { model.setClip("flip", .bool(clip?.flip != true)) }
+            Button("Turn a Quarter to the Right") { model.setClip("turn", .int(((clip?.turn ?? 0) + 90) % 360)) }
+            Menu("Soften What Is Behind the Person") {
+                ForEach([("Off", 0.0), ("A Little", 0.35), ("Medium", 0.6), ("Strong", 1)], id: \.0) { s in Button(s.0) { model.setClip("backdrop", .num(s.1)) } }
+            }
+            if let hold = clip?.hold {
+                Menu("Hold for \(String(format: "%.1f", Double(hold) / model.fps)) Seconds") { ForEach([0.5, 1, 2, 3, 5, 10], id: \.self) { s in Button("\(trimmed(s)) s") { model.setClip("hold", .int(Int(s * model.fps))) } } }
             }
         }.modifier(BarMenu()).disabled(!model.canEdit)
         Menu("Take") {

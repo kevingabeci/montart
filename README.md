@@ -12,6 +12,8 @@ You watch the film and say what is wrong with it. Montazhier, the editor in the 
 - **Edit by asking:** Montazhier sees the film, reads the words in it and edits it. Claude Code, Codex or any agent that speaks MCP can do the same from outside.
 - **Leave notes:** write "too slow here" on a moment, and Montazhier works through your notes one at a time.
 - **Start from an idea:** Montazhier writes story cards, you change what you like, and Montart turns them into a film with a voice, music and sound effects.
+- **Draw a film from nothing:** in the Studio, say what you want and Montazhier writes it as a script: moving type, charts, 3D scenes, falling and flowing things, music and sounds that land on the picture. Change it by asking, with sliders or in the script itself. Titles without a background go straight into the film you have open.
+- **Work with footage:** follow something that moves, hold a shaky video steady, take away a green screen, use a `.cube` colour table.
 - **Make Shorts:** pick the best moments of a long film and save them tall, with captions.
 - **Check before export:** finds cut off text, overlapping words, empty frames, and music that covers the voice.
 
@@ -53,6 +55,8 @@ The connection works only on your Mac, only for your user, and only while the sw
 ## Voice, Music and Sound Effects
 
 These come from [ElevenLabs](https://elevenlabs.io) through its command line program, and they use your own ElevenLabs credits. An agent may make at most 40 sounds and 4,000 spoken letters for one request, or in an hour when it connects from outside. Without ElevenLabs, Montart can use the voice built into your Mac.
+
+The Studio needs none of this: it makes its own music and sounds on your Mac, for free.
 
 ## Contributing
 

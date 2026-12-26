@@ -50,7 +50,7 @@ enum Effects {
     static func edges(_ p: PlacedClip, _ image: CIImage, at f: Int, size: CGSize) -> CIImage {
         let half = max(1, (p.end - p.at) / 2)
         var out = image
-        if let t = p.clip.enter {
+        if let t = p.clip.enter, !JOINS.contains(t.type) {
             let d = min(t.dur, half), i = f - p.at
             if i < d { out = edge(t.type, out, 1 - Double(i) / Double(d), size, entering: true) }
         }
@@ -89,7 +89,39 @@ enum Effects {
         }
     }
 
-    private static func soft(_ image: CIImage, _ radius: Double, _ box: CGRect) -> CIImage {
+    /// Both pictures of a join. `k` goes from 0, all of the clip before, to 1.
+    static func join(_ type: String, from a: CIImage, to b: CIImage, _ k: Double, size: CGSize) -> CIImage {
+        let all = CGRect(origin: .zero, size: size), e = k * k * (3 - 2 * k)
+        func built(_ name: String, _ more: [String: Any]) -> CIImage {
+            a.applyingFilter(name, parameters: more.merging(["inputTargetImage": b, "inputTime": e]) { $1 }).cropped(to: all)
+        }
+        switch type {
+        case "push":
+            return b.transformed(by: .init(translationX: size.width * (1 - e), y: 0)).composited(over: a.transformed(by: .init(translationX: -size.width * e, y: 0))).cropped(to: all)
+        case "slide":
+            // The new picture slides over the old one, which darkens and drifts a little the same way.
+            let under = a.transformed(by: .init(translationX: -size.width * 0.25 * e, y: 0)).applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.25 * e])
+            return b.transformed(by: .init(translationX: size.width * (1 - e), y: 0)).composited(over: under.composited(over: CIImage(color: .black).cropped(to: all))).cropped(to: all)
+        case "wipe":
+            let edge = size.width * e, soft = size.width * 0.03
+            let mask = CIFilter(name: "CILinearGradient", parameters: ["inputPoint0": CIVector(x: edge * 1.06 - soft, y: 0), "inputPoint1": CIVector(x: edge * 1.06, y: 0),
+                                                                      "inputColor0": CIColor.white, "inputColor1": CIColor.black])?.outputImage?.cropped(to: all)
+            return b.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: a, kCIInputMaskImageKey: mask as Any])
+        case "iris":
+            let r = hypot(size.width, size.height) / 2 * 1.05 * e
+            let mask = CIFilter(name: "CIRadialGradient", parameters: ["inputCenter": CIVector(x: size.width / 2, y: size.height / 2), "inputRadius0": max(0, r - size.height * 0.02), "inputRadius1": max(0.01, r),
+                                                                      "inputColor0": CIColor.white, "inputColor1": CIColor.black])?.outputImage?.cropped(to: all)
+            return b.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: a, kCIInputMaskImageKey: mask as Any])
+        case "swipe": return built("CISwipeTransition", ["inputExtent": CIVector(cgRect: all), "inputWidth": size.width * 0.25, "inputColor": CIColor.white, "inputOpacity": 0.35, "inputAngle": 0])
+        case "ripple": return built("CIRippleTransition", ["inputExtent": CIVector(cgRect: all), "inputCenter": CIVector(x: size.width / 2, y: size.height / 2), "inputWidth": size.width * 0.08, "inputScale": 40, "inputShadingImage": CIImage(color: .clear).cropped(to: all)])
+        case "flash":
+            let mixed = built("CIDissolveTransition", [:]), glow = 1 - abs(2 * k - 1)
+            return CIImage(color: CIColor(red: 1, green: 1, blue: 1, alpha: glow * 0.9)).cropped(to: all).composited(over: mixed)
+        default: return built("CIDissolveTransition", [:])
+        }
+    }
+
+    static func soft(_ image: CIImage, _ radius: Double, _ box: CGRect) -> CIImage {
         radius < 0.3 ? image : image.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius]).cropped(to: box)
     }
 }

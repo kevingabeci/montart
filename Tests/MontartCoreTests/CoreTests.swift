@@ -30,7 +30,7 @@ private func randomOp(_ e: Edit, _ r: inout Rand) -> String {
     case 12: return "{\"op\":\"duck\",\"on\":\(r.pick(["true", "false"]))}"
     case 13: return "{\"op\":\"text\",\"at\":\(a),\"text\":\"Hello\",\"dur\":\(1 + r.next(90))}"
     case 14: return "{\"op\":\"text\",\"id\":\"\(text)\",\(r.pick(["\"remove\":true", "\"x\":0.25", "\"style\":\"label\""]))}"
-    case 15: return "{\"op\":\"captions\",\"on\":\(r.pick(["true", "false"])),\"style\":\"\(r.pick(CAPTION_STYLES))\",\"fix\":{\"word\":\"v1:\(r.next(40))\",\"text\":\(r.pick(["\"Fixed.\"", "null"]))}}"
+    case 15: return "{\"op\":\"captions\",\"on\":\(r.pick(["true", "false"])),\"style\":\"\(r.pick(["word", "phrase", "plain"]))\",\"fix\":{\"word\":\"v1:\(r.next(40))\",\"text\":\(r.pick(["\"Fixed.\"", "null"]))}}"
     case 16: return "{\"op\":\"lock\",\"from\":\(a),\"to\":\(b)}"
     case 17: return "{\"op\":\"propose\",\"text\":\"Tighter\",\"note\":\"c5\",\"ops\":[{\"op\":\"remove\",\"from\":0,\"to\":10}]}"
     case 18: return "{\"op\":\"answer\",\"id\":\"\(e.proposals.first?.id ?? "p1")\",\"accept\":\(r.pick(["true", "false"]))}"

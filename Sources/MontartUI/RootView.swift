@@ -20,14 +20,15 @@ public struct RootView: View {
     public var body: some View {
         ZStack(alignment: .top) {
             Color.black
-            if let glow = model.glow, !model.theatre, !model.showStory {
+            if let glow = model.glow, !model.theatre, !model.showStory, !model.showStudio {
                 Image(decorative: glow, scale: 1).resizable().interpolation(.high)
                     .frame(maxWidth: .infinity).frame(height: 660).opacity(0.58)
                     .mask(LinearGradient(colors: [.white, .white, .clear], startPoint: .top, endPoint: .bottom))
                     .animation(.easeInOut(duration: 0.45), value: model.glow)
                     .allowsHitTesting(false)
             }
-            if model.showStory { StoryView(model: model, agent: model.agent, accounts: model.accounts).transition(.opacity.combined(with: .scale(scale: 0.985))) } 
+            if model.showStudio { StudioView(model: model, studio: model.studio, agent: model.agent).transition(.opacity.combined(with: .scale(scale: 0.985))) }
+            else if model.showStory { StoryView(model: model, agent: model.agent, accounts: model.accounts).transition(.opacity.combined(with: .scale(scale: 0.985))) } 
             else if model.project == nil { WelcomeView(model: model, ready: opening == nil, hungry: dropping, gulp: gulp).transition(.opacity.combined(with: .scale(scale: 1.03))) }
             else { editor.transition(.opacity.combined(with: .scale(scale: 0.985))) }
             if let text = model.message {
@@ -52,7 +53,10 @@ public struct RootView: View {
             Task {
                 // On the first screen the bird swallows it before the editor comes in.
                 if place == 0 && Motion.spring != nil { gulp += 1; try? await Task.sleep(for: .milliseconds(520)) }
-                await model.open(urls: urls, asVersion: asVersion)
+                // On an open film, files join it. Another project still opens as its own.
+                if model.showStudio { model.studio.add(urls) }
+                else if place == 2 && !asVersion && !urls.contains(where: { FolderStore.isProject($0) }) { await model.take(urls) }
+                else { await model.open(urls: urls, asVersion: asVersion) }
             }
             return true
         } isTargeted: { dropping = $0 }
@@ -62,20 +66,21 @@ public struct RootView: View {
             switch sheet {
             case .export: ExportSheet(model: model)
             case .help: HelpSheet(model: model)
+            case .record: RecordSheet(model: model, recorder: model.recorder)
             case .score: ScoreSheet(model: model)
             }
         }
     }
 
     /// The first screen, the cards or the editor.
-    private var place: Int { model.showStory ? 1 : model.project == nil ? 0 : 2 }
+    private var place: Int { model.showStory || model.showStudio ? 1 : model.project == nil ? 0 : 2 }
 
     private var editor: some View {
         VStack(spacing: 0) {
             if !model.theatre { TopBar(model: model) }
             HStack(spacing: 12) {
                 StageView(model: model, clock: model.clock).frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !model.theatre && model.side { SidePanel(model: model).frame(width: 320).transition(.move(edge: .trailing).combined(with: .opacity)) }
+                if !model.theatre && model.side { SidePanel(model: model).frame(width: 356).transition(.move(edge: .trailing).combined(with: .opacity)) }
             }
             .animation(Motion.spring, value: model.side)
             .padding(.horizontal, 12)
@@ -112,13 +117,18 @@ struct WelcomeView: View {
             HStack(spacing: 10) {
                 Button("Open a Video") { model.openPanel() }.buttonStyle(Chip(solid: true, height: 34))
                 Button("New Video") { model.newStory() }.buttonStyle(Chip(on: true, height: 34))
+                Button("Studio") { model.newScript() }.buttonStyle(Chip(on: true, height: 34)).help("Draw a film: motion graphics, 3D and sound")
+                Button("Record") { model.beginRecording() }.buttonStyle(Chip(on: true, height: 34))
             }.modifier(Arrive(shown: shown, turn: 2))
             AccountLine(model: model, accounts: model.accounts).modifier(Arrive(shown: shown, turn: 3))
             Text("Your videos stay on this Mac. Montazhier gets the words and pictures it needs, and ElevenLabs the text to speak.").font(.system(size: 13)).foregroundStyle(Color.dim).modifier(Arrive(shown: shown, turn: 4))
-            if !model.projects.isEmpty || !model.library.drafts().isEmpty {
+            if !model.projects.isEmpty || !model.library.drafts().isEmpty || !model.library.scripts(home: nil).isEmpty {
                 VStack(spacing: 4) {
                     ForEach(model.library.drafts().prefix(3)) { d in
                         Button("\(d.story.title), cards only") { model.openStory(d) }.buttonStyle(Chip(height: 30))
+                    }
+                    ForEach(model.library.scripts(home: nil).filter { d in !model.projects.contains { $0.id == d.id } }.prefix(3)) { d in
+                        Button("\(d.name), script only") { model.openScript(d) }.buttonStyle(Chip(height: 30))
                     }
                     ForEach(model.projects.prefix(5)) { p in
                         Button(p.name) { Task { await model.select(p) } }.buttonStyle(Chip(height: 30))
@@ -189,6 +199,7 @@ struct TopBar: View {
                 Button("Open") { films.toggle() }.buttonStyle(Chip(on: films))
                     .popover(isPresented: $films, arrowEdge: .bottom) { FilmsList(model: model) { films = false } }
                 if model.draftStory != nil { Button("Cards") { model.pause(); model.showStory = true }.buttonStyle(Chip()).help("The story cards this film was made from") }
+                if let id = model.project?.ref.id, let d = model.library.script(id) { Button("Script") { model.openScript(d) }.buttonStyle(Chip()).help("The script this film was made from") }
                 Button("Compare") { model.toggleCompare() }.buttonStyle(Chip(on: model.compare != nil))
                 Button("History") { history.toggle() }.buttonStyle(Chip(on: history))
                     .popover(isPresented: $history, arrowEdge: .bottom) { HistoryList(model: model) }
@@ -258,6 +269,7 @@ struct FilmsList: View {
             HStack {
                 Text("Your Videos").font(.system(size: 14, weight: .semibold))
                 Spacer()
+                Button("Studio") { done(); model.newScript() }.buttonStyle(Chip(height: 30))
                 Button("New Video") { done(); model.newStory() }.buttonStyle(Chip(height: 30))
                 Button { done(); model.openPanel() } label: { Label("Open a Video", systemImage: "plus") }.buttonStyle(Chip(height: 30))
             }

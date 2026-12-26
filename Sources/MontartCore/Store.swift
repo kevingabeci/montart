@@ -3,13 +3,14 @@
 import Foundation
 
 public enum Part: Hashable {
-    case comments, extra, edit
+    case comments, extra, edit, media
     case words(String)
     var key: String {
         switch self {
         case .comments: return "comments"
         case .extra: return "extra"
         case .edit: return "edit"
+        case .media: return "media"
         case .words(let v): return "words-\(v)"
         }
     }

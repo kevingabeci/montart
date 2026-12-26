@@ -336,9 +336,12 @@ public struct EditStore {
     public static func checkSources(_ edit: Edit, _ sources: [(id: String, info: SourceInfo)]) throws {
         for c in edit.clips {
             guard let s = sources.first(where: { $0.id == c.src })?.info else { throw EditError("there is no video for \(c.src)") }
-            if abs(s.fps - edit.fps) > 0.01 { throw EditError("\(c.src) runs at a different frame rate from this edit") }
-            if c.inF < 0 || c.out > s.frames + 2 || c.out <= c.inF { throw EditError("that points past the end of \(c.src)") }
+            // Added media is counted in the film's own frames, whatever its rate.
+            if !isMedia(c.src), abs(s.fps - edit.fps) > 0.01 { throw EditError("\(c.src) runs at a different frame rate from this edit") }
+            let frames = isMedia(c.src) ? Int((Double(s.frames) / s.fps * edit.fps).rounded()) : s.frames
+            if c.inF < 0 || c.out > frames + 2 || c.out <= c.inF { throw EditError("that points past the end of \(c.src)") }
         }
+        for v in edit.overlays { if let src = v.src, !sources.contains(where: { $0.id == src }) { throw EditError("there is no media called \(src)") } }
     }
     public func apply(_ op: JSON, by: String = "person", sources: [(id: String, info: SourceInfo)]) throws -> State {
         try mutate(sources) { s in

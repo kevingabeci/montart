@@ -15,11 +15,11 @@ enum Bookmark {
         return (try? url.bookmarkData())?.base64EncodedString()
     }
     /// Access stays open while the app runs.
-    static func resolve(_ text: String?) -> URL? {
+    static func resolve(_ text: String?, mounting: Bool = true) -> URL? {
         guard let text, let data = Data(base64Encoded: text) else { return nil }
         var stale = false
-        let url = (try? URL(resolvingBookmarkData: data, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &stale))
-            ?? (try? URL(resolvingBookmarkData: data, relativeTo: nil, bookmarkDataIsStale: &stale))
+        let url = (try? URL(resolvingBookmarkData: data, options: mounting ? .withSecurityScope : [.withSecurityScope, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale))
+            ?? (try? URL(resolvingBookmarkData: data, options: mounting ? [] : .withoutMounting, relativeTo: nil, bookmarkDataIsStale: &stale))
         if let url { _ = url.startAccessingSecurityScopedResource() }
         return url
     }
@@ -52,6 +52,8 @@ public final class Library {
         try save()
         let dir = documentURL(id)
         if FileManager.default.fileExists(atPath: dir.path) { try FileManager.default.removeItem(at: dir) }
+        let copies = mediaFolder(id)
+        if FileManager.default.fileExists(atPath: copies.path) { try FileManager.default.removeItem(at: copies) }
     }
     func documentURL(_ id: String) -> URL { root.appendingPathComponent("Projects/\(id).montartproj") }
     func backups(_ id: String) -> URL { root.appendingPathComponent("Backups/\(id)") }
@@ -64,6 +66,8 @@ struct Project {
     var book: Notebook
     var edits: EditStore
     var versions: [VersionMedia]
+    /// Videos and pictures added to put into the film or over it: m1, m2.
+    var bin: [VersionMedia] = []
     var missing: [String]
 
     static func open(_ ref: ProjectRef, in library: Library) async throws -> Project {
@@ -94,12 +98,13 @@ struct Project {
                 } else { missing.append(v["name"]?.string ?? id) }
             }
         }
+        let added = await library.loadMedia(store, project: ref.id)
         return Project(ref: ref, store: store, book: Notebook(store: store, via: ref.folder ? "kgr" : "montart"),
-                       edits: EditStore(store: store), versions: versions, missing: missing)
+                       edits: EditStore(store: store), versions: versions, bin: added.found, missing: missing + added.missing)
     }
 
-    var sources: [(id: String, info: SourceInfo)] { versions.map { ($0.id, $0.info) } }
-    var media: [String: VersionMedia] { Dictionary(versions.map { ($0.id, $0) }, uniquingKeysWith: { $1 }) }
+    var sources: [(id: String, info: SourceInfo)] { (bin + versions).map { ($0.id, $0.info) } }   // the newest version stays last: a new edit starts from it
+    var media: [String: VersionMedia] { Dictionary((bin + versions).map { ($0.id, $0) }, uniquingKeysWith: { $1 }) }
 }
 
 extension Library {

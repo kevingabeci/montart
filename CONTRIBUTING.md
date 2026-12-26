@@ -5,6 +5,7 @@
 | Folder | What is in it |
 |---|---|
 | `Sources/MontartCore` | The edit rules, notes and project files. No windows, no video |
+| `Sources/MontartScene` | The Studio's engine: films written as a script, 3D, simulations, sound and checks. The app runs it as a program of its own (`Montart --scene`), so a script can be stopped at any moment |
 | `Sources/MontartUI` | The screens, playback, export, sounds, Montazhier and the agent connection |
 | `Sources/Montart` | The app itself, a few lines |
 | `Sources/montart-shots` | A development tool that draws the screens to pictures without opening a window |

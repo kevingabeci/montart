@@ -8,7 +8,7 @@ struct SidePanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(Tab.allCases, id: \.self) { t in
-                    Button { model.tab = t } label: { Text(t.rawValue).fixedSize().padding(.horizontal, 5) }
+                    Button { model.tab = t } label: { Text(t.rawValue).fixedSize().padding(.horizontal, 4) }
                         .buttonStyle(Chip(on: model.tab == t, side: 2, glides: true)).focusable(false)
                         .background { if model.tab == t { RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x38383c)).matchedGeometryEffect(id: "tab", in: glide) } }
                     if t != Tab.allCases.last { Spacer(minLength: 0) }
@@ -19,6 +19,7 @@ struct SidePanel: View {
             switch model.tab {
             case .helper: HelperPanel(model: model, accounts: model.accounts, agent: model.agent, style: model.style)
             case .notes: NotesPanel(model: model)
+            case .media: MediaPanel(model: model)
             case .words: WordsPanel(model: model, clock: model.clock)
             case .sound: SoundPanel(model: model, clock: model.clock)
             case .text: TextPanel(model: model)
@@ -229,6 +230,8 @@ struct SoundPanel: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let e = model.shown {
+                    CleanControls(model: model, amount: e.clean)
+                    Divider()
                     AddedSounds(model: model, accounts: model.accounts, edit: e)
                     Divider()
                     ForEach(model.layers, id: \.self) { layer in LayerControls(model: model, edit: e, layer: layer, frame: model.frame) }
@@ -249,6 +252,26 @@ struct SoundPanel: View {
                 }
             }
             .font(.system(size: 13)).padding(14).disabled(!model.canEdit)
+        }
+    }
+}
+
+/// Noise and echo off the voice, with one switch.
+struct CleanControls: View {
+    @ObservedObject var model: Model
+    let amount: Double?
+    @State private var held: Double?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle("Clean Voice", isOn: Binding(get: { amount != nil }, set: { model.setClean($0 ? 0.85 : nil) })).fontWeight(.semibold)
+                Spacer()
+                if model.cleaning { ProgressView().controlSize(.small); Text("Cleaning").foregroundStyle(Color.dim) }
+            }
+            if let a = amount {
+                Slider(value: Binding(get: { held ?? a }, set: { held = $0 }), in: 0.1...1) { going in if !going, let h = held { model.setClean((h * 20).rounded() / 20); held = nil } }.accessibilityLabel("How much noise is taken off")
+            }
+            Text("Takes noise and echo off the voice, on this Mac.").foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -296,10 +319,19 @@ struct AddedSounds: View {
                         Slider(value: Binding(get: { drag[s.id] ?? s.db }, set: { drag[s.id] = $0 }), in: -40...12) { going in
                             if !going, let d = drag[s.id] { change(s.id, [.init("db", .num(d.rounded()))]); drag[s.id] = nil }
                         }.accessibilityLabel("\(s.name) volume")
+                        HStack(spacing: 6) {
+                            fade("Fade In", s.fadeIn, s.kind == "music" ? 0.4 : 0) { change(s.id, [.init("fadeIn", $0)]) }
+                            fade("Fade Out", s.fadeOut, s.kind == "music" ? 1.5 : 0) { change(s.id, [.init("fadeOut", $0)]) }
+                        }
                     }
                 }
             }
         }
+    }
+    private func fade(_ name: String, _ now: Int?, _ usual: Double, _ set: @escaping (JSON) -> Void) -> some View {
+        Menu("\(name) \(String(format: "%g", now.map { (Double($0) / edit.fps * 10).rounded() / 10 } ?? usual))s") {
+            ForEach([0, 0.5, 1, 2, 3, 5], id: \.self) { v in Button("\(String(format: "%g", v))s") { set(.int(Int((v * edit.fps).rounded()))) } }
+        }.menuStyle(.borderlessButton).fixedSize()
     }
     private func change(_ id: String, _ more: [JSON.Pair]) { model.edit(.obj([.init("op", .str("sound")), .init("id", .str(id))] + more)) }
     private func add(_ file: URL? = nil) {
@@ -384,9 +416,7 @@ struct TextPanel: View {
                     Divider()
                     Toggle("Captions", isOn: Binding(get: { e.captions.on }, set: { model.captions(on: $0) }))
                     if e.captions.on {
-                        Picker("Look", selection: Binding(get: { e.captions.style }, set: { model.captions(style: $0) })) {
-                            ForEach(CAPTION_STYLES, id: \.self) { Text(CAPTION_LOOKS[$0]!.name).tag($0) }
-                        }
+                        CaptionControls(model: model, look: e.captions)
                         if model.words[model.viewing] == nil {
                             Text("Captions need the words of this video.").foregroundStyle(Color.dim)
                             Button("Go to Words") { model.tab = .words }.buttonStyle(Chip(on: true))
@@ -395,6 +425,43 @@ struct TextPanel: View {
                 }
             }
             .font(.system(size: 13)).padding(14).disabled(!model.canEdit)
+        }
+    }
+}
+
+/// How the captions look, each style shown as it reads.
+struct CaptionControls: View {
+    @ObservedObject var model: Model
+    let look: Captions
+    @State private var held: [String: Double] = [:]
+    var body: some View {
+        let own = CAPTION_LOOKS[look.style]!
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+            ForEach(["pop", "karaoke", "glow", "word", "phrase", "plain"], id: \.self) { s in
+                let l = CAPTION_LOOKS[s]!, on = look.style == s
+                Button { set("style", .str(s)) } label: {
+                    HStack(spacing: 3) {
+                        Text(l.caps ? "SAY" : "Say").fontWeight(l.weight >= 800 ? .black : l.weight >= 600 ? .bold : .regular).foregroundStyle(l.follow == "light" ? .white.opacity(0.5) : .white)
+                        Text(l.caps ? "IT" : "it").fontWeight(l.weight >= 800 ? .black : l.weight >= 600 ? .bold : .regular).foregroundStyle(l.follow == "color" ? Color(hex: 0xffd84d) : .white)
+                            .padding(.horizontal, l.follow == "box" ? 4 : 0).background(l.follow == "box" ? Color.coral : .clear, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .font(.system(size: 14)).frame(maxWidth: .infinity).frame(height: 40)
+                    .background(l.boxed ? Color.black : .clear, in: RoundedRectangle(cornerRadius: 6)).padding(4)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(.white.opacity(0.07)))
+                    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.coral, lineWidth: on ? 2 : 0)).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(l.name).accessibilityLabel(l.name)
+            }
+        }
+        slider("Size", "size", 0.5...2, look.size ?? 1)
+        slider("Height", "y", 0.05...0.97, look.y ?? own.y)
+        Toggle("Capitals", isOn: Binding(get: { look.caps ?? own.caps }, set: { set("caps", .bool($0)) }))
+        if own.follow != "light" { ColorPicker(own.follow == nil ? "Colour" : "Spoken Word", selection: Binding(get: { Color(hexString: look.color ?? (own.follow == nil ? "#ffffff" : own.follow == "box" ? "#ff6a5c" : "#ffd84d")) }, set: { set("color", .str(hexText($0))) }), supportsOpacity: false) }
+    }
+    private func set(_ k: String, _ v: JSON) { model.edit(.obj([.init("op", .str("captions")), .init(k, v)])) }
+    private func slider(_ name: String, _ key: String, _ range: ClosedRange<Double>, _ now: Double) -> some View {
+        HStack {
+            Text(name).foregroundStyle(Color.dim).frame(width: 54, alignment: .leading)
+            Slider(value: Binding(get: { held[key] ?? now }, set: { held[key] = $0 }), in: range) { going in if !going, let v = held[key] { set(key, .num((v * 100).rounded() / 100)); held[key] = nil } }.accessibilityLabel(name)
         }
     }
 }
@@ -416,6 +483,7 @@ struct TextRow: View {
                 Stepper("\(String(format: "%.1f", Double(item.dur) / fps))s", value: Binding(
                     get: { item.dur }, set: { model.changeText(item.id, [("dur", .int(max(1, $0)))]) }), step: max(1, Int(fps / 2)))
                 Spacer()
+                IconButton(symbol: item.behind ? "person.fill" : "person", label: item.behind ? "Put in front of the person" : "Put behind the person") { model.changeText(item.id, [("behind", .bool(!item.behind))]) }
                 IconButton(symbol: "xmark", label: "Remove this text") { model.changeText(item.id, [("remove", .bool(true))]) }
             }
         }

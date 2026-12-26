@@ -41,6 +41,7 @@ private func row(_ g: String, _ keys: String?, _ what: String, _ combos: [String
     row("Edit", nil, "", ["o"]) { $0.setMark(start: false) },
     row("Edit", "X", "Clear the mark", ["x"]) { $0.clearMark() },
     row("Edit", "Delete", "Remove the mark or the clip and close the gap", ["delete"]) { $0.remove() },
+    row("Edit", "H", "Hold the picture here for two seconds", ["h"]) { if $0.canEdit { $0.freeze() } },
     row("Edit", "Cmd Z  Shift Cmd Z", "Undo, redo", ["mod+z"], repeats: true) { $0.undo(-1) },
     row("Edit", nil, "", ["mod+shift+z"], repeats: true) { $0.undo(1) },
     row("Edit", "P", "Before and after of a suggestion", ["p"]) { m in if let p = m.state?.edit.proposals.first { m.preview(p.id) } },
@@ -87,6 +88,18 @@ private func row(_ g: String, _ keys: String?, _ what: String, _ combos: [String
                     case "mod+shift+z": model.undoStory(1); return nil
                     case "left": model.stepCard(-1); return nil
                     case "right": model.stepCard(1); return nil
+                    default: return event
+                    }
+                }
+                if model.showStudio {
+                    guard let w = event.window, w.isKeyWindow, w.sheetParent == nil, !(w is NSPanel), event.modifierFlags.intersection([.control, .option]).isEmpty, !((w.firstResponder as? NSTextView)?.isEditable ?? false) else { return event }
+                    let s = model.studio
+                    switch combo(event) {
+                    case "space": s.toggle(); return nil
+                    case "mod+z": s.undo(-1); return nil
+                    case "mod+shift+z": s.undo(1); return nil
+                    case "left": s.stop(); s.seek(s.time - 1 / s.fps); return nil
+                    case "right": s.stop(); s.seek(s.time + 1 / s.fps); return nil
                     default: return event
                     }
                 }

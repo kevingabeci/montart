@@ -1,17 +1,39 @@
 // Export with AVFoundation: reads the built film and writes H.264 and AAC, loudness set to -14 LUFS.
 import AVFoundation
+import ImageIO
 import MontartCore
+import UniformTypeIdentifiers
 
 public enum ExportKind: String, CaseIterable, Identifiable {
-    case youtube = "YouTube", short = "Short", draft = "Draft"
+    case youtube = "YouTube", short = "Short", draft = "Draft", custom = "Custom", gif = "GIF", sound = "Sound Only"
     public var id: String { rawValue }
     public var blurb: String {
         switch self {
         case .youtube: return "Full size, high quality."
-        case .short: return "Tall 1080 by 1920, at most 60 seconds."
+        case .short: return "Tall 1080 by 1920, at most 3 minutes."
         case .draft: return "720p, quick and small."
+        case .custom: return "Your own shape, size and format."
+        case .gif: return "A small moving picture without sound, at most 30 seconds."
+        case .sound: return "Only what is heard, as M4A."
         }
     }
+    func ending(_ o: ExportOptions) -> String { self == .gif ? "gif" : self == .sound ? "m4a" : self == .custom && o.codec == .prores ? "mov" : "mp4" }
+}
+
+/// What the person may choose beyond the presets.
+public struct ExportOptions: Equatable, Sendable {
+    public enum Codec: String, CaseIterable, Sendable { case h264 = "H.264", hevc = "HEVC", prores = "ProRes 422" }
+    public enum Shape: String, CaseIterable, Sendable {
+        case film = "As the Film", wide = "16:9", tall = "9:16", square = "1:1", portrait = "4:5", cinema = "21:9"
+        var ratio: Double? { switch self { case .film: return nil; case .wide: return 16.0 / 9; case .tall: return 9.0 / 16; case .square: return 1; case .portrait: return 0.8; case .cinema: return 21.0 / 9 } }
+    }
+    public enum Fit: String, CaseIterable, Sendable { case follow = "Follow the Person", fixed = "Fixed Place", soft = "Whole Picture" }
+    public var shape = Shape.film
+    /// The short side in pixels; nil keeps the film's own.
+    public var side: Int?
+    public var codec = Codec.h264
+    public var fit = Fit.fixed
+    public init() {}
 }
 
 /// Integrated loudness after ITU-R BS.1770, for interleaved stereo at 48 kHz.
@@ -64,7 +86,7 @@ final class Exporter {
     static let pcm: [String: Any] = [AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48000, AVNumberOfChannelsKey: 2,
                                      AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false]
 
-    static func renderSize(_ kind: ExportKind, source: CGSize) -> CGSize {
+    static func renderSize(_ kind: ExportKind, _ options: ExportOptions = .init(), source: CGSize) -> CGSize {
         func even(_ x: Double) -> Double { (x / 2).rounded() * 2 }
         switch kind {
         case .youtube: return CGSize(width: even(source.width), height: even(source.height))
@@ -72,25 +94,54 @@ final class Exporter {
         case .draft:
             let s = min(1, 720 / source.height)
             return CGSize(width: even(source.width * s), height: even(source.height * s))
+        case .custom:
+            let ratio = options.shape.ratio ?? source.width / max(1, source.height), side = Double(options.side ?? Int(min(source.width, source.height)))
+            return ratio >= 1 ? CGSize(width: min(8192, even(side * ratio)), height: even(side)) : CGSize(width: even(side), height: min(8192, even(side / ratio)))
+        case .gif, .sound:
+            let s = min(1, 480 / max(source.width, source.height))
+            return CGSize(width: max(2, even(source.width * s)), height: max(2, even(source.height * s)))
         }
     }
 
-    static func run(_ input: BuildInput, kind: ExportKind, range: (from: Int, to: Int)?, crop: Double, to destination: URL,
+    private static func picture(_ kind: ExportKind, _ o: ExportOptions, _ size: CGSize, _ fps: Double) -> [String: Any] {
+        var s: [String: Any] = [
+            AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
+            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2]]
+        let codec = kind == .custom ? o.codec : .h264, pixels = size.width * size.height * fps
+        switch codec {
+        case .h264:
+            s[AVVideoCodecKey] = AVVideoCodecType.h264
+            s[AVVideoCompressionPropertiesKey] = [AVVideoAverageBitRateKey: Int(pixels * (kind == .draft ? 0.08 : 0.2)), AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]
+        case .hevc:
+            s[AVVideoCodecKey] = AVVideoCodecType.hevc
+            s[AVVideoCompressionPropertiesKey] = [AVVideoAverageBitRateKey: Int(pixels * 0.12)]
+        case .prores: s[AVVideoCodecKey] = AVVideoCodecType.proRes422
+        }
+        return s
+    }
+
+    static func run(_ input: BuildInput, kind: ExportKind, range: (from: Int, to: Int)?, crop: Double, path: [Double]? = nil, options: ExportOptions = .init(), to destination: URL,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> ExportResult {
         var input = input
         let e = input.edit
-        guard let base = input.sources[e.clips[0].src] else { throw EditError("the video for this edit is missing") }
+        guard let base = input.base else { throw EditError("the video for this edit is missing") }
         let from = range?.from ?? 0, to = range?.to ?? e.total
-        if kind == .short && Double(to - from) / e.fps > 60.05 { throw EditError("a Short can be at most 60 seconds; mark a stretch with I and O first") }
-        let size = renderSize(kind, source: base.size)
+        if kind == .short && Double(to - from) / e.fps > 180.05 { throw EditError("a Short can be at most 3 minutes; mark a stretch with I and O first") }
+        if kind == .gif && Double(to - from) / e.fps > 30.05 { throw EditError("a GIF can be at most 30 seconds; mark a stretch with I and O first") }
+        let size = renderSize(kind, options, source: base.size)
         input.renderSize = size
-        input.crop = kind == .short ? crop : nil
+        let reshaped = kind == .short || (kind == .custom && abs(size.width / size.height - base.size.width / base.size.height) > 0.01)
+        input.crop = reshaped && options.fit != .soft ? crop : nil
+        input.path = reshaped && options.fit == .follow ? path : nil
+        input.soft = reshaped && options.fit == .soft
         input.muted = []
         let built = try await Builder.build(input)
         let time = CMTimeRange(start: frameTime(from, fps: e.fps), duration: frameTime(to - from, fps: e.fps))
         let audioTracks = try await built.asset.loadTracks(withMediaType: .audio)
         let videoTracks = try await built.asset.loadTracks(withMediaType: .video)
         var warnings: [String] = []
+        if kind == .gif { return try await gif(built, from: from, to: to, fps: e.fps, size: size, destination, progress) }
+        if kind == .sound && audioTracks.isEmpty { throw EditError("this film has no sound") }
 
         func audioOutput(_ reader: AVAssetReader) -> AVAssetReaderAudioMixOutput {
             let o = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: pcm)
@@ -113,23 +164,20 @@ final class Exporter {
             else { warnings.append("The sound is too quiet or too short to set its loudness.") }
         }
 
-        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID()).mp4")
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID()).\(kind.ending(options))")
         defer { try? FileManager.default.removeItem(at: temp) }
         let reader = try AVAssetReader(asset: built.asset)
         reader.timeRange = time
-        let writer = try AVAssetWriter(outputURL: temp, fileType: .mp4)
+        let writer = try AVAssetWriter(outputURL: temp, fileType: kind == .sound ? .m4a : kind.ending(options) == "mov" ? .mov : .mp4)
         writer.shouldOptimizeForNetworkUse = true
 
+        let withPicture = kind != .sound
         let videoOut = AVAssetReaderVideoCompositionOutput(videoTracks: videoTracks, videoSettings: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange])
         videoOut.videoComposition = built.video
-        reader.add(videoOut)
-        let rate = Int(size.width * size.height * e.fps * (kind == .draft ? 0.08 : 0.2))
-        let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: [
-            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: size.width, AVVideoHeightKey: size.height,
-            AVVideoColorPropertiesKey: [AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2, AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2, AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2],
-            AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: rate, AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel]])
+        if withPicture { reader.add(videoOut) }
+        let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: picture(kind, options, size, e.fps))
         videoIn.expectsMediaDataInRealTime = false
-        writer.add(videoIn)
+        if withPicture { writer.add(videoIn) }
 
         var audioOut: AVAssetReaderAudioMixOutput?, audioIn: AVAssetWriterInput?
         if !audioTracks.isEmpty {
@@ -162,18 +210,19 @@ final class Exporter {
         let cancelled = Flag()
         await withTaskCancellationHandler {
             await withTaskGroup(of: Void.self) { group in
-                group.addTask {
+                if withPicture { group.addTask {
                     await pump(videoIn) {
                         guard !cancelled.on, let b = videoOut.copyNextSampleBuffer() else { return nil }
                         progress(max(0, min(1, (CMSampleBufferGetPresentationTimeStamp(b) - time.start).seconds / time.duration.seconds)))
                         return b
                     }
-                }
+                } }
                 if let audioIn, let audioOut {
                     group.addTask {
                         await pump(audioIn) {
                             guard !cancelled.on, let b = audioOut.copyNextSampleBuffer() else { return nil }
                             scale(b, gain: gain, ceiling: ceiling)
+                            if !withPicture { progress(max(0, min(1, (CMSampleBufferGetPresentationTimeStamp(b) - time.start).seconds / time.duration.seconds))) }
                             return b
                         }
                     }
@@ -190,6 +239,29 @@ final class Exporter {
             try FileManager.default.moveItem(at: temp, to: destination)
         }
         return ExportResult(url: destination, loudness: measured, warnings: warnings)
+    }
+
+    private static func gif(_ built: Built, from: Int, to: Int, fps: Double, size: CGSize, _ destination: URL, _ progress: @escaping @Sendable (Double) -> Void) async throws -> ExportResult {
+        let g = AVAssetImageGenerator(asset: built.asset)
+        g.videoComposition = built.video
+        g.maximumSize = size
+        g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+        // Every second, third or fourth frame, near fifteen a second: a GIF counts its times in hundredths.
+        let step = max(1, Int((fps / 15).rounded())), frames = Array(stride(from: from, to: to, by: step))
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID()).gif")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        guard let out = CGImageDestinationCreateWithURL(temp as CFURL, UTType.gif.identifier as CFString, frames.count, nil) else { throw EditError("cannot write the file") }
+        CGImageDestinationSetProperties(out, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+        for (i, f) in frames.enumerated() {
+            try Task.checkCancellation()
+            let image = try await g.image(at: frameTime(f, fps: fps)).image
+            let until = Double((i + 1) * step) / fps * 100, since = Double(i * step) / fps * 100
+            CGImageDestinationAddImage(out, image, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFUnclampedDelayTime: (until.rounded() - since.rounded()) / 100]] as CFDictionary)
+            progress(Double(i + 1) / Double(frames.count))
+        }
+        guard CGImageDestinationFinalize(out) else { throw EditError("writing the file failed") }
+        if FileManager.default.fileExists(atPath: destination.path) { _ = try FileManager.default.replaceItemAt(destination, withItemAt: temp) } else { try FileManager.default.moveItem(at: temp, to: destination) }
+        return ExportResult(url: destination, loudness: nil, warnings: [])
     }
 
     /// Applies the loudness gain in place and bends peaks so none pass the ceiling.

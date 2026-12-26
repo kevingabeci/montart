@@ -1,3 +1,4 @@
+import MontartScene
 import MontartUI
 import SwiftUI
 
@@ -12,6 +13,8 @@ import SwiftUI
         if let i = CommandLine.arguments.firstIndex(of: "--mcp") {
             Bridge.run(CommandLine.arguments.indices.contains(i + 1) ? CommandLine.arguments[i + 1] : nil)
         }
+        // The Studio's scripts run in a process of their own, which can be stopped.
+        if CommandLine.arguments.contains("--scene") { SceneWorker.serve() }
         Montart.main()
     }
 }
@@ -28,6 +31,7 @@ struct Montart: App {
             CommandGroup(replacing: .newItem) {
                 Button("Open...") { delegate.model.openPanel() }.keyboardShortcut("o")
                 Button("Add Version...") { delegate.model.openPanel(asVersion: true) }.keyboardShortcut("o", modifiers: [.command, .shift])
+                Button("Record...") { delegate.model.beginRecording() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Save This Frame...") { delegate.model.saveFrame() }
             }
         }

@@ -27,7 +27,7 @@ enum FilmCheck {
             return box(t.text, x: t.x, y: t.y, share: l.size * (t.size ?? 1), weight: l.weight, boxed: l.boxed, from: at, to: min(e.total, at + t.dur))
         }
         let cues: [Box] = e.captionCues(words).compactMap { c in
-            CAPTION_LOOKS[e.captions.style].map { box(c.text, x: 0.5, y: $0.y, share: $0.size, weight: $0.weight, boxed: $0.boxed, from: c.at, to: c.end) }
+            CAPTION_LOOKS[e.captions.style].map { box(e.captions.caps ?? $0.caps ? c.text.uppercased() : c.text, x: 0.5, y: e.captionPlace.y, share: e.captionPlace.share, weight: $0.weight, boxed: $0.boxed, from: c.at, to: c.end) }
         }
         let safe = CGRect(origin: .zero, size: size).insetBy(dx: size.width * 0.015, dy: size.height * 0.015)
         for b in texts + cues where !safe.contains(b.rect) { out.append(Problem(from: b.from, to: b.to, text: "The text \"\(b.name)\" runs off the picture or touches its edge.")) }
@@ -106,7 +106,7 @@ enum FilmCheck {
     /// Looks at the finished picture: every frame for emptiness, two a second for words that touch the edge.
     static func picture(_ input: BuildInput, progress: @escaping @Sendable (Double) -> Void) async throws -> [Problem] {
         let e = input.edit
-        guard let base = input.sources[e.clips[0].src] else { return [] }
+        guard let base = input.base else { return [] }
         var small = input
         small.renderSize = CGSize(width: 960, height: max(2, (960 * base.size.height / base.size.width / 2).rounded() * 2))
         let built = try await Builder.build(small)
@@ -192,7 +192,7 @@ extension Model {
             guard let m = media[src] else { continue }
             for l in Builder.layers(of: m) where heard["\(src)/\(l)"] == nil { heard["\(src)/\(l)"] = await Analysis.peaks(m.stems[l] ?? m.url) }
         }
-        let size = media[e.clips[0].src]?.size ?? CGSize(width: 1920, height: 1080)
+        let size = media[e.base]?.size ?? CGSize(width: 1920, height: 1080)
         var added: [String: [Float]] = [:], found = FilmCheck.words(e, words: words, size: size)
         for s in e.sounds where added[s.file] == nil {
             guard let at = e.anchorAt(clip: s.clip, f: s.f) else { continue }
@@ -200,7 +200,7 @@ extension Model {
             if FileManager.default.fileExists(atPath: url.path) { added[s.file] = await Analysis.peaks(url) }
             else { found.append(Problem(from: at, to: min(e.total, at + s.dur), text: "The sound \"\(s.name.prefix(40))\" is missing from this Mac, so nothing is heard here.")) }
         }
-        found += FilmCheck.sound(e, layers: layers, peaks: heard, added: added, ducked: media[e.clips[0].src]?.ducked ?? false)
+        found += FilmCheck.sound(e, layers: layers, peaks: heard, added: added, ducked: media[e.base]?.ducked ?? false)
         found += try await FilmCheck.picture(buildInput(e)) { x in Task { @MainActor [weak self] in if self?.filmCheck != nil { self?.filmCheck = x } } }
         found.sort { $0.from < $1.from }
         if project?.ref.id == id { problems = found; checkedRev = state?.edit.rev }

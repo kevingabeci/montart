@@ -33,6 +33,8 @@ struct TimelinePanel: NSViewRepresentable {
         case roll(clip: String, start: CGFloat, by: Int)
         case clip(String, start: CGFloat)
         case sound(id: String, grab: Double, at: Int)
+        case over(id: String, grab: Double, at: Int)
+        case overEdge(id: String, start: Bool, at: Int, dur: Int, inF: Int)
     }
     private struct Lane { var kind: String; var name: String; var y: CGFloat; var height: CGFloat }
 
@@ -42,6 +44,7 @@ struct TimelinePanel: NSViewRepresentable {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel("Timeline")
+        registerForDraggedTypes([.string, .fileURL])
     }
     required init?(coder: NSCoder) { nil }
     override var isFlipped: Bool { true }
@@ -91,6 +94,19 @@ struct TimelinePanel: NSViewRepresentable {
         needsDisplay = true
     }
 
+    /// Overlays in rows, so that none covers another. At most four rows are drawn; the rest share the last.
+    private func overRows() -> [[(FilmOverlay, Int)]] {
+        guard let e = model.shown else { return [] }
+        var rows: [[(FilmOverlay, Int)]] = []
+        for v in e.overlays {
+            guard let at = e.anchorAt(clip: v.clip, f: v.f) else { continue }
+            let i = rows.firstIndex { $0.allSatisfy { at >= $0.1 + $0.0.dur || at + v.dur <= $0.1 } } ?? (rows.count < 4 ? rows.count : 3)
+            if i == rows.count { rows.append([]) }
+            rows[i].append((v, at))
+        }
+        return rows
+    }
+
     private func lanes() -> [Lane] {
         var list: [Lane] = [], y: CGFloat = 34
         func add(_ kind: String, _ name: String, _ h: CGFloat) { list.append(Lane(kind: kind, name: name, y: y, height: h)); y += h + 6 }
@@ -99,7 +115,10 @@ struct TimelinePanel: NSViewRepresentable {
         if chapters { add("chapters", "Chapters", 16) }
         let layers = model.layers, sounds = !(e?.sounds.isEmpty ?? true)
         // The picture gives way when there are more lanes than room.
-        let rest = y + (text ? 22 : 0) + (sounds ? 24 : 0) + CGFloat(layers.count) * 22 + 6
+        let rows = overRows().count
+        let rest = y + CGFloat(rows) * 20 + (text ? 22 : 0) + (sounds ? 24 : 0) + CGFloat(layers.count) * 22 + 6
+        // What lies over the picture stands above it, the front one on top.
+        for i in (0..<rows).reversed() { add("over:\(i)", i == rows - 1 ? "Over" : "", 14) }
         add("picture", "Picture", max(30, min(60, bounds.height - rest - 6)))
         if text { add("text", "Text", 16) }
         if sounds { add("sounds", "Added", 18) }
@@ -112,7 +131,7 @@ struct TimelinePanel: NSViewRepresentable {
     // MARK: drawing
 
     private func currentSignature() -> String {
-        "\(model.drawTick)|\(bounds.size)|\(zoomLevel)|\(offset)|\(window?.backingScaleFactor ?? 2)|\(model.shown?.rev ?? 0)|\(model.total)|\(model.notes.count)|\(model.selectedNote ?? "")|\(model.selectedClip ?? "")|\(model.viewing)|\(model.peaks.count)|\(model.mark.map { "\($0)" } ?? "")|\(model.markIn ?? -1)|\(model.loop.map { "\($0)" } ?? "")|\(model.chapters.count)"
+        "\(model.drawTick)|\(bounds.size)|\(zoomLevel)|\(offset)|\(window?.backingScaleFactor ?? 2)|\(model.shown?.rev ?? 0)|\(model.total)|\(model.notes.count)|\(model.selectedNote ?? "")|\(model.selectedClip ?? "")|\(model.selectedOverlay ?? "")|\(model.bin.count)|\(model.viewing)|\(model.peaks.count)|\(model.mark.map { "\($0)" } ?? "")|\(model.markIn ?? -1)|\(model.loop.map { "\($0)" } ?? "")|\(model.chapters.count)"
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -223,14 +242,21 @@ struct TimelinePanel: NSViewRepresentable {
                     }
                     ctx.restoreGState()
                     var badge: [String] = []
-                    if let s = p.clip.speed { badge.append("\(s)x") }
+                    if let s = p.clip.speed, p.clip.hold == nil { badge.append("\(s)x") }
                     if p.clip.zoom != nil { badge.append("Zoom") }
-                    if p.clip.src != e.base { badge.append("Version \(p.clip.src.dropFirst())") }
+                    if p.clip.hold != nil { badge.append("Held") }
+                    if isMedia(p.clip.src) { badge.append(model.media[p.clip.src]?.label ?? "Added") } else if p.clip.src != e.base { badge.append("Version \(p.clip.src.dropFirst())") }
                     if !badge.isEmpty && r.width > 60 {
                         let s = badge.joined(separator: ", ")
                         NSColor.black.withAlphaComponent(0.75).setFill()
                         NSBezierPath(roundedRect: NSRect(x: r.minX + 4, y: r.maxY - 20, width: min(r.width - 8, CGFloat(s.count) * 7 + 10), height: 16), xRadius: 4, yRadius: 4).fill()
                         text(s, at: NSPoint(x: r.minX + 9, y: r.maxY - 19), color: .white, size: 11)
+                    }
+                    if let t = p.clip.enter, JOINS.contains(t.type), p.index > 0 {
+                        // The two pictures cross here.
+                        let j = NSRect(x: r.minX, y: r.minY, width: min(r.width, CGFloat(Double(Edit.joinLength(p)) * perFrame)), height: r.height), path = NSBezierPath()
+                        path.move(to: NSPoint(x: j.minX, y: j.maxY)); path.line(to: NSPoint(x: j.maxX, y: j.minY)); path.line(to: NSPoint(x: j.minX, y: j.minY)); path.close()
+                        NSColor.white.withAlphaComponent(0.35).setFill(); path.fill()
                     }
                     if model.selectedClip == p.clip.id {
                         NSColor.white.setStroke()
@@ -257,7 +283,31 @@ struct TimelinePanel: NSViewRepresentable {
                     NSColor.white.withAlphaComponent(0.35).setFill()
                     NSRect(x: x(Double(c.at)), y: lane.y + lane.height - 4, width: max(1, x(Double(c.end)) - x(Double(c.at)) - 1), height: 3).fill()
                 }
+            case let k where k.hasPrefix("over:"):
+                let rows = overRows()
+                guard let i = Int(k.dropFirst(5)), rows.indices.contains(i) else { break }
+                for (item, start) in rows[i] {
+                    var a = start, dur = item.dur
+                    if case .over(let id, _, let at) = drag, id == item.id { a = at }
+                    if case .overEdge(let id, _, let at, let d, _) = drag, id == item.id { a = at; dur = d }
+                    let end = min(e.total, a + dur)
+                    if !visible(a, end) { continue }
+                    let r = NSRect(x: x(Double(a)), y: lane.y, width: max(5, x(Double(end)) - x(Double(a)) - 1), height: lane.height)
+                    NSColor(hex: item.kind == "media" ? 0x2f8f83 : 0x8a6a2f).setFill()
+                    NSBezierPath(roundedRect: r, xRadius: 4, yRadius: 4).fill()
+                    if r.width > 30 { ctx.saveGState(); ctx.clip(to: r.insetBy(dx: 3, dy: 0)); text(model.title(item), at: NSPoint(x: r.minX + 5, y: r.minY), color: .white, size: 11); ctx.restoreGState() }
+                    if model.selectedOverlay == item.id {
+                        NSColor.white.setStroke()
+                        let path = NSBezierPath(roundedRect: r.insetBy(dx: 0.75, dy: 0.75), xRadius: 4, yRadius: 4); path.lineWidth = 1.5; path.stroke()
+                    }
+                }
             case "sounds":
+                // The beats, as fine lines behind the music, once they are far enough apart to be of use.
+                let beats = model.beatFrames(e)
+                if beats.count > 1, CGFloat(Double(beats[1] - beats[0]) * perFrame) > 5 {
+                    NSColor(hex: 0x8ab4ff).withAlphaComponent(0.45).setFill()
+                    for b in beats where visible(b, b + 1) { NSRect(x: x(Double(b)), y: lane.y, width: 1, height: lane.height).fill() }
+                }
                 for item in e.sounds.sorted(by: { a, _ in a.kind == "music" }) {
                     guard var a = e.anchorAt(clip: item.clip, f: item.f) else { continue }
                     if case .sound(let id, _, let at) = drag, id == item.id { a = at }
@@ -345,6 +395,8 @@ struct TimelinePanel: NSViewRepresentable {
         var targets = model.boundaries + [model.frame]
         targets += model.shownNotes.compactMap { model.editedFrame($0) }
         targets += e.words(model.words).flatMap { [$0.at, $0.end] }
+        targets += model.beatFrames(e)
+        for v in e.overlays where v.id != model.selectedOverlay { if let at = e.anchorAt(clip: v.clip, f: v.f) { targets += [at, at + v.dur] } }
         let near = targets.filter { $0 != skip && abs(Double($0) - f) * perFrame < 7 }.min { abs(Double($0) - f) < abs(Double($1) - f) }
         if let near { snapLine = near; return near }
         return raw
@@ -376,11 +428,25 @@ struct TimelinePanel: NSViewRepresentable {
             if abs(x(Double(c.at)) - p.x) < 7 { drag = .trim(clip: c.clip.id, edge: "in", from: c.clip.inF, to: c.clip.inF); return }
             if abs(x(Double(c.end)) - p.x) < 7 { drag = .trim(clip: c.clip.id, edge: "out", from: c.clip.out, to: c.clip.out); return }
             if event.modifierFlags.contains(.option) { drag = .slip(clip: c.clip.id, start: p.x, by: 0); return }
-            model.selectedClip = c.clip.id
+            model.selectedClip = c.clip.id; model.selectedOverlay = nil
             model.pause(); model.seek(Int(f))
             drag = .clip(c.clip.id, start: p.x)
             needsDisplay = true
             return
+        }
+        if let k = lane?.kind, k.hasPrefix("over:"), model.canEdit, let i = Int(k.dropFirst(5)) {
+            let rows = overRows()
+            if rows.indices.contains(i), let (v, at) = rows[i].last(where: { p.x >= x(Double($0.1)) - 4 && p.x <= x(Double($0.1 + $0.0.dur)) + 4 }) {
+                model.selectedOverlay = v.id; model.selectedClip = nil; model.tab = .media
+                let a = x(Double(at)), b = x(Double(min(e.total, at + v.dur)))
+                if b - a > 16, abs(p.x - a) < 6 || abs(p.x - b) < 6 { drag = .overEdge(id: v.id, start: abs(p.x - a) < 6, at: at, dur: v.dur, inF: v.inF) }
+                else { drag = .over(id: v.id, grab: f - Double(at), at: at) }
+                held = p.x
+                model.pause()
+                if model.frame < at || model.frame >= at + v.dur { model.seek(max(at, min(at + v.dur - 1, Int(f)))) }
+                needsDisplay = true
+                return
+            }
         }
         if lane?.kind == "sounds", model.canEdit {
             let low = p.y - (lane?.y ?? 0) >= 11
@@ -406,7 +472,7 @@ struct TimelinePanel: NSViewRepresentable {
             guard let c = e.placed.first(where: { $0.clip.id == id }) else { return }
             let line = snap(f, skip: edge == "in" ? c.at : c.end)
             let delta = jsRound(Double(line - (edge == "in" ? c.at : c.end)) * c.clip.rate)
-            let frames = model.media[c.clip.src]?.frames ?? c.clip.out
+            let frames = model.media[c.clip.src]?.frames(at: e.fps) ?? c.clip.out
             let to = edge == "in" ? max(0, min(c.clip.out - 1, from + delta)) : max(c.clip.inF + 1, min(frames, from + delta))
             drag = .trim(clip: id, edge: edge, from: from, to: to)
             readout = String(format: "%+.2fs", Double(edge == "in" ? from - to : to - from) / e.fps)
@@ -424,6 +490,26 @@ struct TimelinePanel: NSViewRepresentable {
             if let h = held, abs(p.x - h) < 5 { return }
             held = nil
             drag = .sound(id: id, grab: grab, at: max(0, min(e.total - 1, snap(f - grab))))
+            signature = ""
+        case .over(let id, let grab, _):
+            if let h = held, abs(p.x - h) < 5 { return }
+            held = nil
+            drag = .over(id: id, grab: grab, at: max(0, min(e.total - 1, snap(f - grab))))
+            signature = ""
+        case .overEdge(let id, let start, _, _, _):
+            if let h = held, abs(p.x - h) < 3 { return }
+            held = nil
+            guard let v = e.overlays.first(where: { $0.id == id }), let at = e.anchorAt(clip: v.clip, f: v.f) else { return }
+            let m = v.src.flatMap { model.media[$0] }, line = snap(f)
+            if start {
+                // The end stays; a video starts later or earlier in itself.
+                let by = max(m?.picture == nil && m != nil ? -v.inF : -at, min(v.dur - 1, line - at)), to = max(0, at + by)
+                drag = .overEdge(id: id, start: true, at: to, dur: v.dur - (to - at), inF: m != nil && m?.picture == nil ? max(0, v.inF + to - at) : v.inF)
+            } else {
+                let most = m.map { $0.picture == nil ? $0.frames(at: e.fps) - v.inF : MAX_FRAMES } ?? MAX_FRAMES
+                drag = .overEdge(id: id, start: false, at: at, dur: max(1, min(most, e.total - at, line - at)), inF: v.inF)
+            }
+            if case .overEdge(_, _, _, let d, _) = drag { readout = String(format: "%.2fs", Double(d) / e.fps) }
             signature = ""
         case .slip(let id, let start, _):
             let by = -jsRound(Double(p.x - start) / perFrame)
@@ -447,11 +533,50 @@ struct TimelinePanel: NSViewRepresentable {
         case .sound(let id, _, let at):
             signature = ""
             if let e = model.shown, let s = e.sounds.first(where: { $0.id == id }), e.anchorAt(clip: s.clip, f: s.f) != at { model.edit(.object(["op": .str("sound"), "id": .str(id), "at": .int(at)])) }
+        case .over(let id, _, let at):
+            signature = ""
+            if let e = model.shown, let v = e.overlays.first(where: { $0.id == id }), e.anchorAt(clip: v.clip, f: v.f) != at { model.change(overlay: id, [("at", .int(at))]) }
+        case .overEdge(let id, let start, let at, let dur, let inF):
+            signature = ""
+            if let v = model.shown?.overlays.first(where: { $0.id == id }), v.dur != dur {
+                var f: [(String, JSON)] = [("dur", .int(dur))]
+                if start { f.append(("at", .int(at))); if v.src != nil { f.append(("in", .int(inF))) } }
+                model.change(overlay: id, f)
+            }
         case .slip(let id, _, let by) where by != 0: model.edit(op("slip", id, [.init("by", .int(by))]))
         case .roll(let id, _, let by) where by != 0: model.edit(op("roll", id, [.init("by", .int(by))]))
         default: break
         }
         needsDisplay = true
+    }
+
+    // MARK: dropped files and media
+
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { draggingUpdated(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+        guard model.canEdit, model.shown != nil else { return [] }
+        let (at, into) = place(s)
+        snapLine = at; readout = into ? "Into the Film" : "Over the Film"; needsDisplay = true
+        return .copy
+    }
+    override func draggingExited(_ s: NSDraggingInfo?) { snapLine = nil; readout = nil; needsDisplay = true }
+    /// On the picture it goes into the film, at the nearest cut when one is near; anywhere else it lies over it.
+    private func place(_ s: NSDraggingInfo) -> (Int, Bool) {
+        let p = convert(s.draggingLocation, from: nil), f = max(0, min(total, frameAt(p.x)))
+        let into = lanes().first { $0.kind == "picture" }.map { p.y >= $0.y - 2 && p.y <= $0.y + $0.height + 2 } ?? false
+        let cut = into ? (model.shown?.placed.flatMap { [$0.at, $0.end] } ?? []).min { abs(Double($0) - f) < abs(Double($1) - f) } : nil
+        if let cut, abs(x(Double(cut)) - p.x) < 14 { return (cut, true) }
+        return (into ? Int(f) : min(Int(total) - 1, Int(f)), into)
+    }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        let (at, into) = place(s), model = model
+        snapLine = nil; readout = nil; needsDisplay = true
+        func put(_ id: String) { if into { model.insertMedia(id, at: at) } else { model.layMedia(id, at: at) } }
+        if let text = s.draggingPasteboard.string(forType: .string), text.hasPrefix("montart-media:") { put(String(text.dropFirst(14))); return true }
+        guard let urls = s.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return false }
+        // Put in from the last to the first, so that they stand in the order they were dropped.
+        Task { for id in await model.take(urls).reversed() { put(id) } }
+        return true
     }
 
     override func scrollWheel(with event: NSEvent) {

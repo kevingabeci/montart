@@ -42,10 +42,10 @@ struct HelperPanel: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !model.showStory { BrandView(size: 92, mascot: true, wave: 1).frame(maxWidth: .infinity).padding(.bottom, 2) }
-            Text(model.showStory ? "Montazhier writes the cards, then you change what you like by hand or by asking here." : "Tell Montazhier what to change. It edits the film you are watching, and Undo takes any of it back.")
+            if !model.showStory && !model.showStudio { BrandView(size: 92, mascot: true, wave: 1).frame(maxWidth: .infinity).padding(.bottom, 2) }
+            Text(model.showStudio ? "Say what it should look like, or what to change. Montazhier writes the script, looks at the pictures and mends them." : model.showStory ? "Montazhier writes the cards, then you change what you like by hand or by asking here." : "Tell Montazhier what to change. It edits the film you are watching, and Undo takes any of it back.")
                 .foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
-            if !model.showStory { ForEach(starters, id: \.0) { s in Button(s.0) { agent.ask(s.1) }.buttonStyle(Chip(on: true)).focusable(false) } }
+            if !model.showStory && !model.showStudio { ForEach(starters, id: \.0) { s in Button(s.0) { agent.ask(s.1) }.buttonStyle(Chip(on: true)).focusable(false) } }
         }
     }
 
@@ -76,13 +76,13 @@ struct HelperPanel: View {
         HStack(spacing: 8) {
             BrandView(size: 52, mascot: true, busy: true)
             Text(model.exportProgress.map { "Saving a clip, \(Int($0 * 100)) percent" } ?? model.filmCheck.map { "Checking, \(Int($0 * 100)) percent" }
-                 ?? model.storyProgress.map { "Making the film, \(Int($0 * 100)) percent" } ?? model.wordsProgress.map { "Finding words, \(Int($0 * 100)) percent" } ?? "Working").foregroundStyle(Color.dim).monospacedDigit()
+                 ?? model.storyProgress.map { "Making the film, \(Int($0 * 100)) percent" } ?? model.studio.progress.map { "\(model.studio.doing), \(Int($0 * 100)) percent" } ?? model.wordsProgress.map { "Finding words, \(Int($0 * 100)) percent" } ?? "Working").foregroundStyle(Color.dim).monospacedDigit()
         }
     }
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField(model.showStory ? "Ask Montazhier" : "Ask Montazhier (A)", text: $agent.asking, axis: .vertical)
+            TextField(model.showStory || model.showStudio ? "Ask Montazhier" : "Ask Montazhier (A)", text: $agent.asking, axis: .vertical)
                 .textFieldStyle(.plain).lineLimit(1...6).font(.system(size: 13))
                 .padding(.horizontal, 12).padding(.vertical, 11)
                 .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
@@ -181,10 +181,13 @@ struct EffectsPopover: View {
     }
     private func edge(_ name: String, _ field: String, _ now: MontartCore.Transition?) -> some View {
         Picker(name, selection: Binding(get: { now?.type ?? "" }, set: { t in
-            model.setClip(field, t.isEmpty ? .null : .object(["type": .str(t), "dur": .int(max(4, Int(model.fps / 3)))]))
+            model.setClip(field, t.isEmpty ? .null : .object(["type": .str(t), "dur": .int(max(4, Int(model.fps / (JOINS.contains(t) ? 1.6 : 3))))]))
         })) {
             Text("None").tag("")
-            ForEach(TRANSITIONS, id: \.self) { Text(TRANSITION_NAMES[$0] ?? $0).tag($0) }
+            if field == "enter", (model.shown?.clips.first?.id ?? "") != model.targetClip?.id {
+                Section("With the Clip Before") { ForEach(JOINS, id: \.self) { Text(TRANSITION_NAMES[$0] ?? $0).tag($0) } }
+            }
+            Section("This Clip Alone") { ForEach(TRANSITIONS, id: \.self) { Text(TRANSITION_NAMES[$0] ?? $0).tag($0) } }
         }
     }
     private func set(_ c: Clip, _ k: String, _ v: Double) {
@@ -194,4 +197,5 @@ struct EffectsPopover: View {
         model.setClip("look", look)
     }
 }
-let TRANSITION_NAMES = ["black": "Fade Black", "white": "Flash White", "blur": "Blur", "zoom": "Zoom", "left": "Whip Left", "right": "Whip Right", "glitch": "Glitch"]
+let TRANSITION_NAMES = ["black": "Fade Black", "white": "Flash White", "blur": "Blur", "zoom": "Zoom", "left": "Whip Left", "right": "Whip Right", "glitch": "Glitch",
+                        "dissolve": "Dissolve", "push": "Push", "slide": "Slide Over", "wipe": "Wipe", "iris": "Iris", "swipe": "Light Swipe", "ripple": "Ripple", "flash": "Flash"]

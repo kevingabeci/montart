@@ -16,6 +16,12 @@ public struct VersionMedia: Identifiable {
     public var stems: [String: URL] = [:]
     public var timeline: URL?
     public var hasSound = true
+    /// How the stored picture is turned to stand upright, and its stored size.
+    public var upright = CGAffineTransform.identity
+    /// Added media only: the picture itself, when this is a still. The video at `url` is then a short film of it.
+    public var picture: URL?
+    /// Its length counted at the film's frame rate.
+    public func frames(at rate: Double) -> Int { abs(rate - fps) < 0.01 ? frames : max(1, Int((Double(frames) / fps * rate).rounded())) }
     /// Its music was already made lower under the voice.
     var ducked = false
     var info: SourceInfo { SourceInfo(fps: fps, frames: frames) }
@@ -29,7 +35,7 @@ public struct VersionMedia: Identifiable {
         let (fps, frames) = try mediaFacts(rate: Double(rate), duration: duration, width: size.width, height: size.height)
         let sound = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
         return VersionMedia(id: id, label: label, url: url, fps: fps, frames: frames,
-                            size: CGSize(width: abs(size.width), height: abs(size.height)), duration: duration, hasSound: sound)
+                            size: CGSize(width: abs(size.width), height: abs(size.height)), duration: duration, hasSound: sound, upright: transform)
     }
 }
 

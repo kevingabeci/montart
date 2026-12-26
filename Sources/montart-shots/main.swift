@@ -206,10 +206,12 @@ func film(_ url: URL, _ stills: [CGImage], seconds: Double) async throws {
         model.seek(frame)
         await model.refresh()
         guard let m = model.current else { return }
-        let seconds = model.sourceSeconds
-        let g = AVAssetImageGenerator(asset: try movieAsset(m.url))
+        // The finished picture, with what lies over it, as the player and the export show it.
+        let built = try await Builder.build(model.buildInput(model.shown!))
+        let g = AVAssetImageGenerator(asset: built.asset)
+        g.videoComposition = built.video
         g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
-        model.still = try await g.image(at: CMTime(seconds: seconds, preferredTimescale: 600)).image
+        model.still = try await g.image(at: frameTime(frame, fps: model.fps)).image
         model.setGlow(Model.blur(CIImage(cgImage: model.still!)))
         for i in 0..<60 { await model.thumbs.prime(m.url, Double(i) * m.duration / 60) }
         for n in model.notes { await model.thumbs.prime(m.url, n.at) }
@@ -228,6 +230,28 @@ func film(_ url: URL, _ stills: [CGImage], seconds: Double) async throws {
     try await look(270)
     try await render(RootView(model: model), size, to: out.appendingPathComponent("text.png"))
     try await render(RootView(model: model), CGSize(width: 1100, height: 700), to: out.appendingPathComponent("small.png"))
+    // Layers: a picture in the corner, a ring, and a clip joined with a dissolve.
+    model.tab = .media
+    let added = await model.take([stills.appendingPathComponent(names[3]), others[0]])
+    print("media added \(added), message \(model.message ?? "none")")
+    if added.count == 2 {
+        model.edit(.object(["op": .str("overlay"), "src": .str(added[0]), "at": .int(240), "dur": .int(120), "w": .num(0.3), "x": .num(0.8), "y": .num(0.25), "round": .num(0.2), "shadow": .bool(true), "move": .str("pop")]))
+        model.edit(.object(["op": .str("overlay"), "kind": .str("ring"), "at": .int(260), "dur": .int(90), "x": .num(0.3), "y": .num(0.5), "w": .num(0.2), "h": .num(0.3)]))
+        model.edit(.object(["op": .str("insert"), "at": .int(450), "src": .str(added[1]), "in": .int(0), "out": .int(45)]))
+        if let c = model.shown?.placed.first(where: { $0.at == 450 }) { model.edit(.object(["op": .str("clip"), "clip": .str(c.clip.id), "enter": .object(["type": .str("dissolve"), "dur": .int(20)])])) }
+        model.selectedClip = nil; model.selectedOverlay = model.shown?.overlays.first?.id
+        try await look(290)
+        for _ in 0..<2 { try await render(RootView(model: model), size, to: out.appendingPathComponent("layers.png"), settle: 1.2) }
+        try await look(459)
+        try await render(RootView(model: model), size, to: out.appendingPathComponent("dissolve.png"))
+    }
+    model.selectedOverlay = nil; model.tab = .text
+    for style in ["pop", "karaoke", "glow"] {
+        model.edit(.object(["op": .str("captions"), "on": .bool(true), "style": .str(style)]))
+        try await look(50)
+        try await render(RootView(model: model), size, to: out.appendingPathComponent("captions-\(style).png"))
+    }
+    for _ in 0..<6 { model.undo(-1) }
     model.tab = .notes
     model.toggleCompare("v2")
     try await Task.sleep(for: .seconds(1))
@@ -239,7 +263,7 @@ func film(_ url: URL, _ stills: [CGImage], seconds: Double) async throws {
     model.wipe = false
     model.toggleCompare()
     try await Task.sleep(for: .seconds(1))
-    try await render(ExportSheet(model: model), CGSize(width: 440, height: 360), to: out.appendingPathComponent("export-sheet.png"))
+    try await render(ExportSheet(model: model), CGSize(width: 500, height: 420), to: out.appendingPathComponent("export-sheet.png"))
     try await render(HelpSheet(model: model), CGSize(width: 980, height: 660), to: out.appendingPathComponent("help-sheet.png"))
 
     let target = out.appendingPathComponent("export.mp4")
@@ -388,11 +412,52 @@ func film(_ url: URL, _ stills: [CGImage], seconds: Double) async throws {
     model.accounts.choose("chatgpt")
 }
 
+/// The Studio's pages, with the scripts run by the Montart built beside this tool.
+@MainActor func studio(_ out: URL) async throws {
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("studio-shots-\(UUID())")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let model = Model(library: Library(root: root)), size = CGSize(width: 1440, height: 900)
+    model.studio = Studio(model: model, program: URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().appendingPathComponent("Montart"))
+    model.newScript()
+    try await render(RootView(model: model), size, to: out.appendingPathComponent("studio-start.png"), settle: 6)
+    model.studio.write("""
+    film({ size: [1920, 1080], fps: 30, length: 4, tempo: 120, background: '#f3efe6' });
+    // What can be changed without touching the script.
+    const accent = color('accent', '#ff6a5c'), headline = words('headline', 'Made in Montart'), size = number('type_size', 190, 80, 300);
+    cut(2); marker(1, 'The title lands');
+    draw(t => {
+      circle({ x: ramp(t, 0, 1, 300, 1500), y: 300, r: 180, fill: accent });
+      text(headline, { y: 640, size: size, fill: '#1b1a18', reveal: { how: 'rise', by: 'letter', k: ramp(t, 0.2, 1.2, 0, 1, 'linear') } });
+      line([330, 800], [1590, 800], { stroke: '#1b1a18', width: 10, trim: [0, ramp(t, 0.6, 1.6)] });
+      if (t > 2) text('Off the edge it goes', { x: 1800, y: 940, size: 70, fill: '#8a857a' });
+    });
+    """)
+    try await model.studio.read()
+    model.studio.seek(2.5)
+    _ = try await model.studio.check()
+    try await Task.sleep(for: .seconds(1))
+    for side in StudioView.Side.allCases {
+        try await render(ZStack { Color.black; StudioView(model: model, studio: model.studio, agent: model.agent, side: side) }.foregroundStyle(Color(hex: 0xf4f4f5)).environment(\.colorScheme, .dark).tint(.coral),
+                         size, to: out.appendingPathComponent("studio-\(side).png"), settle: 1.2)
+    }
+    model.studio.write("film({}); draw(t => circel({}));")
+    try? await model.studio.read(); model.studio.look()
+    try await Task.sleep(for: .seconds(1))
+    try await render(RootView(model: model), size, to: out.appendingPathComponent("studio-mistake.png"))
+}
+
 let arguments = CommandLine.arguments
 if arguments.count == 3, arguments[1] == "starts" {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)
     Task { @MainActor in do { try await starts(URL(fileURLWithPath: arguments[2])); exit(0) } catch { print("failed: \(error)"); exit(1) } }
+    app.run()
+}
+if arguments.count == 3, arguments[1] == "studio" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in do { try await studio(URL(fileURLWithPath: arguments[2])); exit(0) } catch { print("failed: \(error)"); exit(1) } }
     app.run()
 }
 if arguments.count == 4, arguments[1] == "door" {

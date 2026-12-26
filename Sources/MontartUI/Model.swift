@@ -11,8 +11,8 @@ public final class Clock: ObservableObject {
     @Published public var frame = 0.0
 }
 
-public enum Tab: String, CaseIterable { case helper = "Montazhier", notes = "Notes", words = "Words", sound = "Sound", text = "Text" }
-enum Sheet: Identifiable { case export, help, score; var id: Self { self } }
+public enum Tab: String, CaseIterable { case helper = "Montazhier", notes = "Notes", media = "Media", words = "Words", sound = "Sound", text = "Text" }
+enum Sheet: Identifiable { case export, help, score, record; var id: Self { self } }
 
 struct Span: Equatable { var from: Int; var to: Int }
 
@@ -26,6 +26,11 @@ struct Span: Equatable { var from: Int; var to: Int }
     public let style: StyleBook
     public let accounts: Accounts
     public let shelf: SoundShelf
+    public let cleaner: Cleaner
+    let recorder = Recorder()
+    @Published var cleaning = false
+    @Published var exportOptions = ExportOptions()
+    @Published var exportStep = ""
     let storyClock = StoryClock()
     @Published var storyCard: String?
     @Published var makingSound = false
@@ -40,6 +45,8 @@ struct Span: Equatable { var from: Int; var to: Int }
     @Published var filmCheck: Double?
     @Published var draftStory: StoryDraft?
     @Published var showStory = false
+    @Published var showStudio = false
+    lazy var studio = Studio(model: self)
     @Published var storyPictures: [String: CGImage] = [:]
     @Published var storyProgress: Double?
     @Published public var problems: [Problem]?
@@ -55,6 +62,7 @@ struct Span: Equatable { var from: Int; var to: Int }
     @Published var notes: [Note] = []
     @Published var words: [String: [Word]] = [:]
     @Published var peaks: [String: [Float]] = [:]   // "v1/voice"
+    var beats: [String: [Double]] = [:]  // by sound file, in seconds of it
     @Published var cuts: [String: [Double]] = [:]
     @Published var chapters: [(at: Double, label: String)] = []
     @Published public var tab = Tab.notes
@@ -66,6 +74,7 @@ struct Span: Equatable { var from: Int; var to: Int }
     @Published var markOut: Int?
     @Published public var selectedNote: String?
     @Published public var selectedClip: String?
+    @Published public var selectedOverlay: String?
     @Published var snapping = true
     @Published var solo: String?
     @Published var draft = ""
@@ -115,6 +124,7 @@ struct Span: Equatable { var from: Int; var to: Int }
         style = StyleBook(url: library.root.appendingPathComponent("style.json"))
         accounts = Accounts(root: library.root)
         shelf = SoundShelf(root: library.root.appendingPathComponent("Sounds"))
+        cleaner = Cleaner(root: library.root.appendingPathComponent("Clean"))
         projects = library.projects
         agent.attach(self)
         accounts.changed = { [weak self] in self?.agent.newAccount() }
@@ -187,17 +197,18 @@ struct Span: Equatable { var from: Int; var to: Int }
             player.replaceCurrentItem(with: nil)
             other.replaceCurrentItem(with: nil)
             project = p
-            showStory = false
+            showStory = false; showStudio = false
+            if studio.draft?.home != ref.id { studio.close() }
             if draftStory?.id != ref.id { resetStory(); draftStory = library.story(ref.id); storyPictures = [:]; if let d = draftStory { loadPictures(d) } }
             compare = nil; checking = false; proposalPreview = nil; loop = nil; markIn = nil; markOut = nil
-            selectedNote = nil; selectedClip = nil; solo = nil; notes = []; words = [:]; peaks = [:]; cuts = [:]; chapters = []
+            selectedNote = nil; selectedClip = nil; selectedOverlay = nil; solo = nil; notes = []; words = [:]; peaks = [:]; cuts = [:]; chapters = []
             problems = nil; checkedRev = nil; agent.open(film: p.ref.id)
             state = nil; shown = nil; clock.frame = 0; glow = nil; cancelDraft()
             if p.versions.isEmpty { say("Montart cannot find the video. Put it back where it was, or remove this project."); return }
             if !p.missing.isEmpty { say("Not found: \(p.missing.joined(separator: ", "))") }
             do { state = try p.edits.current(p.sources) } catch { say(error.localizedDescription) }
             viewing = state.flatMap { p.media[$0.edit.base] != nil ? $0.edit.base : nil } ?? p.versions.last!.id
-            for v in p.versions { if let w = parseWords((try? p.store.read(.words(v.id))) ?? nil) { words[v.id] = w } }
+            for v in p.bin + p.versions { if let w = parseWords((try? p.store.read(.words(v.id))) ?? nil) { words[v.id] = w } }
             reloadNotes()
             await refresh(keep: false)
             analyse()
@@ -273,6 +284,12 @@ struct Span: Equatable { var from: Int; var to: Int }
         analysis = Task(priority: .utility) { [weak self] in
             // Voices first, from every version in the film: the music goes lower under them.
             if let e = self?.shown, await self?.hearVoices(e) == true, !Task.isCancelled { await self?.refresh() }
+            for m in p.bin where m.hasSound && self?.peaks["\(m.id)/voice"] == nil {
+                let found = await Analysis.peaks(m.url)
+                if Task.isCancelled || self?.project?.ref.id != p.ref.id { return }
+                self?.peaks["\(m.id)/voice"] = found
+                self?.drawTick += 1
+            }
             for layer in Builder.layers(of: m) {
                 let key = "\(m.id)/\(layer)"
                 if self?.peaks[key] != nil { continue }
@@ -332,13 +349,21 @@ struct Span: Equatable { var from: Int; var to: Int }
         wordsProgress = 0
         wordsTask = Task {
             do {
-                let found = try await Analysis.words(m.stems["voice"] ?? m.url, duration: m.duration) { [weak self] x in self?.wordsProgress = x }
-                if found.isEmpty { say("No speech was found in this video.") }
-                else if project?.ref.id == p.ref.id {
-                    try p.store.write(.words(m.id), wordsJSON(found))
-                    words[m.id] = found
-                    await refresh()
+                // The film's own video, and whatever speaks in the clips put into it.
+                let more = Set((shown?.clips ?? []).map(\.src)).filter { isMedia($0) }.compactMap { media[$0] }.filter { $0.hasSound && words[$0.id] == nil }
+                let list = [m] + more.sorted { $0.id < $1.id }, all = list.reduce(0) { $0 + $1.duration }
+                var before = 0.0, any = false
+                for one in list {
+                    let start = before
+                    let found = try await Analysis.words(one.stems["voice"] ?? one.url, duration: one.duration) { [weak self] x in self?.wordsProgress = (start + x * one.duration) / max(0.1, all) }
+                    before += one.duration
+                    guard project?.ref.id == p.ref.id else { break }
+                    if found.isEmpty { continue }
+                    any = true
+                    try p.store.write(.words(one.id), wordsJSON(found))
+                    words[one.id] = found
                 }
+                if !any { say("No speech was found in this video.") } else { await refresh() }
             } catch is CancellationError {} catch { say(error.localizedDescription) }
             wordsProgress = nil
         }
@@ -370,7 +395,7 @@ struct Span: Equatable { var from: Int; var to: Int }
         var muted = Set<String>()
         if let solo { muted = Set(LAYERS.filter { $0 != solo }) }
         let voice = Dictionary(uniqueKeysWithValues: media.keys.compactMap { v in peaks["\(v)/voice"].map { (v, $0) } })
-        return BuildInput(edit: e, sources: media, words: words, peaks: voice, muted: muted, sounds: shelf)
+        return BuildInput(edit: e, sources: media, words: words, peaks: voice, muted: muted, sounds: shelf, cleaned: cleanFiles(e))
     }
 
     /// Makes a sound with ElevenLabs, or takes the person's own file, and lays it over the film.
@@ -436,6 +461,10 @@ struct Span: Equatable { var from: Int; var to: Int }
             player.isMuted = muted
             seek(Int(min(at, Double(max(0, e.total - 1)))))
             if was { player.rate = speed }
+            // The voice is heard as recorded until the clean one is ready.
+            if e.clean != nil, !cleaning {
+                Task { do { if try await cleanVoices(e), shown?.clean != nil { await refresh() } } catch { say(error.localizedDescription) } }
+            }
         } catch { say(error.localizedDescription) }
     }
 
@@ -707,6 +736,7 @@ struct Span: Equatable { var from: Int; var to: Int }
     func cut() { edit(op("split", [("at", .int(frame))])) }
     func remove() {
         guard let e = shown else { return }
+        if let id = selectedOverlay, e.overlays.contains(where: { $0.id == id }) { change(overlay: id, [("remove", .bool(true))]); selectedOverlay = nil; return }
         if let m = mark {
             if edit(op("remove", [("from", .int(m.from)), ("to", .int(m.to))])) { markIn = nil; markOut = nil; seek(m.from) }
         } else if let c = e.placed.first(where: { $0.clip.id == selectedClip }) {
@@ -756,6 +786,11 @@ struct Span: Equatable { var from: Int; var to: Int }
         // From the end backwards, so earlier times stay true.
         let ops = pauses.reversed().map { op("remove", [("from", .int($0.from)), ("to", .int($0.to))]) }
         edit(op("many", [("label", .str("Shortened \(pauses.count) pauses")), ("ops", .arr(ops))]))
+    }
+    func cutSlips(_ slips: [Slip]) {
+        if slips.isEmpty { return }
+        let ops = slips.reversed().map { op("remove", [("from", .int($0.from)), ("to", .int($0.to))]) }
+        edit(op("many", [("label", .str("Cut \(slips.count) slips of the tongue")), ("ops", .arr(ops))]))
     }
     func fixWord(_ key: String, _ text: String) {
         edit(op("captions", [("fix", .object(["word": .str(key), "text": text.isEmpty ? .null : .str(text)]))]))
@@ -825,20 +860,30 @@ struct Span: Equatable { var from: Int; var to: Int }
     func startExport(_ kind: ExportKind, markedOnly: Bool) {
         guard let p = project, let e = shown, exportTask == nil else { return }
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.mpeg4Movie]
-        panel.nameFieldStringValue = "\(p.ref.name) \(kind.rawValue).mp4"
+        let ending = kind.ending(exportOptions)
+        panel.allowedContentTypes = [UTType(filenameExtension: ending) ?? .mpeg4Movie]
+        panel.nameFieldStringValue = "\(p.ref.name)\(kind == .custom || kind == .gif || kind == .sound ? "" : " \(kind.rawValue)").\(ending)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         export(kind, range: markedOnly ? mark : nil, to: url, edit: e)
     }
     private func export(_ kind: ExportKind, range: Span?, to url: URL, edit e: Edit) {
         exportProgress = 0
         exportResult = nil
-        let crop = self.crop
+        let crop = self.crop, options = exportOptions
         exportTask = Task {
             do {
                 await hearVoices(e)
+                if e.clean != nil { exportStep = "Cleaning the voice"; try await cleanVoices(e) }
+                var path: [Double]?
+                if options.fit == .follow, kind == .short || (kind == .custom && options.shape != .film) {
+                    exportStep = "Finding the person"
+                    path = try await follow(e, from: range?.from ?? 0, to: range?.to ?? e.total) { x in
+                        DispatchQueue.main.async { [weak self] in if self?.exportTask != nil { self?.exportProgress = x } }
+                    }
+                }
+                exportStep = "Writing the video"
                 let input = buildInput(e)
-                exportResult = try await Exporter.run(input, kind: kind, range: range.map { ($0.from, $0.to) }, crop: crop, to: url) { x in
+                exportResult = try await Exporter.run(input, kind: kind, range: range.map { ($0.from, $0.to) }, crop: crop, path: path, options: options, to: url) { x in
                     DispatchQueue.main.async { [weak self] in if self?.exportTask != nil { self?.exportProgress = x } }
                 }
             } catch is CancellationError {} catch { say(error.localizedDescription) }
@@ -865,7 +910,7 @@ struct Span: Equatable { var from: Int; var to: Int }
         else if compare != nil { toggleCompare() }
         else if theatre { toggleFullScreen() }
         else if mark != nil || markIn != nil || markOut != nil { clearMark() }
-        else { selectedClip = nil; selectedNote = nil; tool = nil; loop = nil; drawTick += 1 }
+        else { selectedClip = nil; selectedOverlay = nil; selectedNote = nil; tool = nil; loop = nil; drawTick += 1 }
     }
 }
 

@@ -6,7 +6,7 @@ import Foundation
 
 public let LAYERS = ["voice", "music", "beds", "fx"]
 public let TEXT_STYLES = ["title", "label", "plain"]
-public let CAPTION_STYLES = ["word", "phrase", "plain"]
+public let CAPTION_STYLES = ["word", "phrase", "plain", "pop", "karaoke", "glow"]
 
 public struct EditError: Error, LocalizedError, Equatable {
     public let message: String
@@ -51,6 +51,8 @@ public let LOOK_PRESETS: [String: [String: Double]] = [
     "night": ["brightness": -0.12, "warmth": -0.6, "saturation": 0.75, "vignette": 0.55],
 ]
 public let TRANSITIONS = ["black", "white", "blur", "zoom", "left", "right", "glitch"]
+/// Both pictures are seen at once: the clip before plays on under the first frames of this one. Only for `enter`.
+public let JOINS = ["dissolve", "push", "slide", "wipe", "iris", "swipe", "ripple", "flash"]
 public let TEXT_MOVES = ["fade", "pop", "rise", "type"]
 
 public struct Clip: Equatable, Identifiable {
@@ -66,7 +68,14 @@ public struct Clip: Equatable, Identifiable {
     public var look: Look?
     public var enter: Transition?
     public var leave: Transition?
-    public var hasEffects: Bool { zoomTo != nil || look != nil || enter != nil || leave != nil }
+    /// Holds the picture still for this many frames, without sound.
+    public var hold: Int?
+    /// Left and right changed over, and quarter turns to the right.
+    public var flip = false
+    public var turn = 0
+    /// How soft everything behind the person is, 0 to 1.
+    public var backdrop: Double?
+    public var hasEffects: Bool { zoomTo != nil || look != nil || enter != nil || leave != nil || flip || turn != 0 || backdrop != nil }
     /// The zoom at a point of the clip, 0 to 1.
     public func zoom(at t: Double) -> Zoom? {
         guard let b = zoomTo else { return zoom }
@@ -74,8 +83,8 @@ public struct Clip: Equatable, Identifiable {
         return Zoom(scale: a.scale + (b.scale - a.scale) * e, x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e)
     }
     public init(id: String, src: String, inF: Int, out: Int) { self.id = id; self.src = src; self.inF = inF; self.out = out }
-    public var rate: Double { speed ?? 1 }
-    public var length: Int { max(1, jsRound(Double(out - inF) / rate)) }
+    public var rate: Double { hold.map { Double(out - inF) / Double(max(1, $0)) } ?? speed ?? 1 }
+    public var length: Int { hold ?? max(1, jsRound(Double(out - inF) / rate)) }
 }
 
 public struct LayerState: Equatable { public var db: Double = 0; public var mute = false }
@@ -93,7 +102,47 @@ public struct FilmText: Equatable, Identifiable {
     public var move: String?
     public var color: String?
     public var size: Double?
+    /// Drawn behind the person in the picture.
+    public var behind = false
 }
+
+public let OVERLAY_KINDS = ["media", "blur", "pixel", "spot", "box", "ring", "arrow"]
+public let OVERLAY_MOVES = ["fade", "pop", "rise", "left", "right"]
+public let BLENDS = ["screen", "multiply", "overlay", "soft", "add"]
+/// Where an overlay ends up, when it moves slowly over its whole time.
+public struct Place: Equatable { public var x: Double, y: Double, w: Double }
+/// One colour made see-through, such as a green screen.
+public struct ColorKey: Equatable { public var color: String; public var range: Double }
+/// A video, picture or shape laid over the film. It starts at a frame of a clip and moves with it, like a text.
+public struct FilmOverlay: Equatable, Identifiable {
+    public var id: String
+    public var kind: String
+    public var src: String?          // media only: m1, or a version
+    public var inF = 0               // first frame of it that shows, counted at the film's frame rate
+    public var clip: String
+    public var f: Int
+    public var dur: Int
+    public var x = 0.5               // the centre, 0 to 1, from the top
+    public var y = 0.5
+    public var w = 1.0               // share of the picture's width
+    public var h: Double?            // share of its height; left out, media keeps its own shape
+    public var to: Place?
+    public var round = 0.0
+    public var opacity = 1.0
+    public var angle = 0.0
+    public var flip = false
+    public var shadow = false
+    public var person = false        // only the person in it, cut out
+    public var db: Double?           // its own sound; without a number it is silent
+    public var key: ColorKey?
+    public var blend: String?
+    public var move: String?
+    public var color: String?
+    public var amount: Double?       // how strong a blur, spotlight or line is, 0 to 1
+    public init(id: String, kind: String, clip: String = "", f: Int = 0, dur: Int = 90) { self.id = id; self.kind = kind; self.clip = clip; self.f = f; self.dur = dur }
+}
+/// Media added to a project is named m1, m2; the versions of the film itself v1, v2.
+public func isMedia(_ id: String) -> Bool { id.hasPrefix("m") }
 public let SOUND_KINDS = ["music", "fx", "voice"]
 /// A sound laid over the film. It starts at a frame of a clip and moves with it, like a text.
 public struct FilmSound: Equatable, Identifiable {
@@ -105,10 +154,17 @@ public struct FilmSound: Equatable, Identifiable {
     public var f: Int
     public var dur: Int
     public var db: Double
+    /// Frames over which it comes in and goes out. Nil is what its kind has: music slowly, the others at once.
+    public var fadeIn: Int?
+    public var fadeOut: Int?
 }
 /// Only names Montart itself gives; never a path.
 public func soundFile(_ s: String) -> Bool { s.range(of: "^[a-f0-9]{24}\\.(mp3|m4a|wav|aif|aiff)$", options: .regularExpression) != nil }
-public struct Captions: Equatable { public var on = false; public var style = "phrase"; public var fixes: [String: String] = [:] }
+public struct Captions: Equatable {
+    public var on = false; public var style = "phrase"; public var fixes: [String: String] = [:]
+    /// The colour of the word being said, how large, how far down and in capitals. Nil is what the style itself has.
+    public var color: String?; public var size: Double?; public var y: Double?; public var caps: Bool?
+}
 public struct Lock: Equatable, Identifiable { public var id: String; public var group: String?; public var src: String; public var inF: Int; public var out: Int }
 public struct Proposal: Equatable, Identifiable { public var id: String; public var note: String?; public var text: String; public var ops: [JSON] }
 
@@ -136,6 +192,9 @@ public struct Edit: Equatable {
     public var texts: [FilmText] = []
     public var captions = Captions()
     public var sounds: [FilmSound] = []
+    public var overlays: [FilmOverlay] = []
+    /// How much of the noise is taken off the voice, 0 to 1.
+    public var clean: Double?
     public var locks: [Lock] = []
     public var proposals: [Proposal] = []
 
@@ -177,8 +236,8 @@ public struct Edit: Equatable {
         return c.at + jsRound(Double(f - c.clip.inF) / c.clip.rate)
     }
     public var isEdited: Bool {
-        clips.count != 1 || !points.isEmpty || !texts.isEmpty || !sounds.isEmpty || captions.on || duck != nil || musicRuns
-            || clips.contains { $0.src != base || $0.inF != 0 || $0.speed != nil || $0.zoom != nil || $0.gain != nil || $0.hasEffects }
+        clips.count != 1 || !points.isEmpty || !texts.isEmpty || !sounds.isEmpty || !overlays.isEmpty || captions.on || duck != nil || musicRuns || clean != nil
+            || clips.contains { $0.src != base || $0.inF != 0 || $0.speed != nil || $0.zoom != nil || $0.gain != nil || $0.hold != nil || $0.hasEffects }
             || LAYERS.contains { layers[$0]!.db != 0 || layers[$0]!.mute }
     }
     public func points(of layer: String) -> [(at: Int, db: Double)] {
@@ -208,7 +267,7 @@ public struct Edit: Equatable {
     public func apply(_ op: JSON, by: String = "person") throws -> (edit: Edit, label: String) {
         var e = self
         let label = try e.run(op, by: by)
-        for (name, count, limit) in [("clips", e.clips.count, 2000), ("texts", e.texts.count, 500), ("sounds", e.sounds.count, 200), ("points", e.points.count, 4000),
+        for (name, count, limit) in [("clips", e.clips.count, 2000), ("texts", e.texts.count, 500), ("sounds", e.sounds.count, 200), ("overlays", e.overlays.count, 300), ("points", e.points.count, 4000),
                                      ("locks", e.locks.count, 200), ("proposals", e.proposals.count, 200)] where count > limit {
             throw EditError("too many \(name)")
         }
@@ -228,6 +287,15 @@ public struct Edit: Equatable {
         guard let p = placed.first(where: { at < $0.end }) else { return clips.count }
         if at == p.at { return p.index }
         let c = p.clip
+        if let hold = c.hold {
+            // Both halves hold the same picture.
+            var b = c
+            b.id = "k\(next)"; next += 1
+            b.hold = hold - (at - p.at); b.enter = nil
+            clips[p.index].hold = at - p.at; clips[p.index].leave = nil
+            clips.insert(b, at: p.index + 1)
+            return p.index + 1
+        }
         if c.out - c.inF < 2 { return at - p.at < p.end - at ? p.index : p.index + 1 } // one frame cannot be cut
         let cut = min(c.out - 1, max(c.inF + 1, c.inF + jsRound(Double(at - p.at) * c.rate)))
         var b = clips[p.index]
@@ -247,6 +315,7 @@ public struct Edit: Equatable {
         for i in texts.indices where texts[i].clip == a && texts[i].f >= cut { texts[i].clip = b.id }
         for i in points.indices where points[i].clip == a && points[i].f >= cut { points[i].clip = b.id }
         for i in sounds.indices where sounds[i].clip == a && sounds[i].f >= cut { sounds[i].clip = b.id }
+        for i in overlays.indices where overlays[i].clip == a && overlays[i].f >= cut { overlays[i].clip = b.id }
         return p.index + 1
     }
 
@@ -255,6 +324,7 @@ public struct Edit: Equatable {
         texts.removeAll { !ids.contains($0.clip) }
         points.removeAll { !ids.contains($0.clip) }
         sounds.removeAll { !ids.contains($0.clip) }
+        overlays.removeAll { !ids.contains($0.clip) }
     }
 
     /// Where each piece of music starts now. Music belongs to the film's time, other sounds to their picture.
@@ -279,7 +349,7 @@ public struct Edit: Equatable {
     }
 
     private static let known: Set<String> = ["split", "remove", "trim", "roll", "slip", "move", "clip", "replace", "layer", "point",
-                                             "duck", "musicRuns", "text", "captions", "sound", "lock", "propose", "answer", "many"]
+                                             "duck", "musicRuns", "text", "captions", "sound", "insert", "freeze", "overlay", "clean", "lock", "propose", "answer", "many"]
 
     private static func opName(_ o: JSON) -> String? {
         if case .obj = o, let n = o["op"]?.string, known.contains(n) { return n }
@@ -297,9 +367,10 @@ public struct Edit: Equatable {
         }
         return l.preset == nil && l.values.isEmpty ? nil : l
     }
-    static func transition(_ j: JSON) throws -> Transition? {
+    static func transition(_ j: JSON, joins: Bool) throws -> Transition? {
         if j.isNull { return nil }
-        return Transition(type: try oneOf(j["type"], TRANSITIONS, "type"), dur: try int(j["dur"] ?? .int(10), "dur", 2, 240))
+        if !joins, let t = j["type"]?.string, JOINS.contains(t) { throw EditError("\(t) goes on the clip after the cut, as its enter") }
+        return Transition(type: try oneOf(j["type"], joins ? TRANSITIONS + JOINS : TRANSITIONS, "type"), dur: try int(j["dur"] ?? .int(10), "dur", 2, 240))
     }
 
     mutating func run(_ o: JSON, by: String?) throws -> String {
@@ -326,6 +397,7 @@ public struct Edit: Equatable {
             return "Removed \(toFixed1(Double(to - from) / fps))s"
         case "trim":
             let i = try clipIndex(o["clip"]), to = try int(o["to"], "to"), music = musicStarts
+            if clips[i].hold != nil { throw EditError("this is a held picture; change how long it holds") }
             defer { keepMusic(music, lostOnly: true) }
             if try oneOf(o["edge"], ["in", "out"], "edge") == "in" { clips[i].inF = min(to, clips[i].out - 1) }
             else { clips[i].out = max(to, clips[i].inF + 1) }
@@ -334,6 +406,7 @@ public struct Edit: Equatable {
             let i = clips.firstIndex { $0.id == o["clip"]?.string } ?? -1
             guard i + 1 >= 0, i + 1 < clips.count, i >= 0 else { throw EditError("no cut after this clip") }
             let a = clips[i], b = clips[i + 1]
+            if a.hold != nil || b.hold != nil { throw EditError("a held picture has no more film; change how long it holds") }
             if a.speed != nil || b.speed != nil { throw EditError("set the speed back to 1x first") }
             let by = try int(o["by"], "by", -1_000_000, 1_000_000)
             if a.out + by <= a.inF || b.inF + by >= b.out || b.inF + by < 0 { throw EditError("not enough film to move this cut") }
@@ -343,6 +416,7 @@ public struct Edit: Equatable {
             return "Moved the cut"
         case "slip":
             let i = try clipIndex(o["clip"]), by = try int(o["by"], "by", -1_000_000, 1_000_000)
+            if clips[i].hold != nil { throw EditError("a held picture cannot slip") }
             if clips[i].inF + by < 0 { throw EditError("not enough film before this clip") }
             let music = musicStarts
             clips[i].inF += by; clips[i].out += by
@@ -356,7 +430,19 @@ public struct Edit: Equatable {
         case "clip":
             let i = try clipIndex(o["clip"])
             var did = "Changed"
+            if let v = o["hold"] {
+                guard clips[i].hold != nil else { throw EditError("only a held picture has this; make one with freeze") }
+                clips[i].hold = try int(v, "hold", 1, 100_000); did = "Held longer or shorter"
+            }
+            if let v = o["flip"] { clips[i].flip = v.truthy; did = "Flipped" }
+            if let v = o["turn"] {
+                let t = try int(v.isNull ? .int(0) : v, "turn", 0, 270)
+                if t % 90 != 0 { throw EditError("turn must be 0, 90, 180 or 270") }
+                clips[i].turn = t; did = "Turned"
+            }
+            if let v = o["backdrop"] { clips[i].backdrop = v.isNull || v == .num(0) ? nil : try real(v, "backdrop", 0, 1); did = "Soft background" }
             if let v = o["speed"] {
+                if clips[i].hold != nil { throw EditError("a held picture has no speed; change how long it holds") }
                 if v.isNull || v == .num(1) { clips[i].speed = nil } else { clips[i].speed = try real(v, "speed", 0.25, 4) }
                 did = "Speed"
             }
@@ -376,8 +462,8 @@ public struct Edit: Equatable {
                 did = "Slow zoom"
             }
             if let l = o["look"] { clips[i].look = try Edit.look(l); did = "Look" }
-            if let t = o["enter"] { clips[i].enter = try Edit.transition(t); did = "Start effect" }
-            if let t = o["leave"] { clips[i].leave = try Edit.transition(t); did = "End effect" }
+            if let t = o["enter"] { clips[i].enter = try Edit.transition(t, joins: true); did = "Start effect" }
+            if let t = o["leave"] { clips[i].leave = try Edit.transition(t, joins: false); did = "End effect" }
             if let g = o["gain"] {
                 if g.isNull { clips[i].gain = nil }
                 else {
@@ -397,13 +483,41 @@ public struct Edit: Equatable {
             let keptTexts = texts.enumerated().filter { old.contains($0.element.clip) }.map { ($0.offset, anchorAt(clip: $0.element.clip, f: $0.element.f)) }
             let keptPoints = points.enumerated().filter { old.contains($0.element.clip) }.map { ($0.offset, anchorAt(clip: $0.element.clip, f: $0.element.f)) }
             let keptSounds = sounds.enumerated().filter { old.contains($0.element.clip) }.map { ($0.offset, anchorAt(clip: $0.element.clip, f: $0.element.f)) }
+            let keptOverlays = overlays.enumerated().filter { old.contains($0.element.clip) }.map { ($0.offset, anchorAt(clip: $0.element.clip, f: $0.element.f)) }
             let src = try ver(o["src"])
             clips.replaceSubrange(a..<b, with: [Clip(id: id, src: src, inF: start, out: start + to - from)])
             for (i, at) in keptTexts { if let at { texts[i].clip = id; texts[i].f = start + at - from } }
             for (i, at) in keptPoints { if let at { points[i].clip = id; points[i].f = start + at - from } }
             for (i, at) in keptSounds { if let at { sounds[i].clip = id; sounds[i].f = start + at - from } }
+            for (i, at) in keptOverlays { if let at { overlays[i].clip = id; overlays[i].f = start + at - from } }
             tidy()
             return "Swapped in \(o["src"]?.string ?? "")"
+        case "insert":
+            let at = try int(o["at"], "at", 0, total), start = try int(o["in"] ?? .int(0), "in"), end = try int(o["out"], "out", start + 1), src = try ver(o["src"])
+            let music = musicStarts.mapValues { $0 < at || at == 0 ? $0 : $0 + end - start }
+            let i = splitAt(at), id = "k\(next)"
+            next += 1
+            clips.insert(Clip(id: id, src: src, inF: start, out: end), at: i)
+            keepMusic(music)
+            return "Added a clip"
+        case "freeze":
+            let at = try int(o["at"], "at", 0, total - 1), dur = try int(o["dur"], "dur", 1, 100_000)
+            guard let s = toSource(Double(at)) else { throw EditError("there is no picture there") }
+            let f = Int(s.f.rounded(.down)), music = musicStarts.mapValues { $0 <= at ? $0 : $0 + dur }
+            var held = s.clip.clip
+            let i = splitAt(at)
+            held.id = "k\(next)"; next += 1
+            held.inF = f; held.out = f + 1; held.hold = dur
+            held.speed = nil; held.gain = nil; held.enter = nil; held.leave = nil
+            held.zoom = s.clip.clip.zoom(at: Double(at - s.clip.at) / Double(max(1, s.clip.end - s.clip.at - 1))); held.zoomTo = nil
+            clips.insert(held, at: i)
+            keepMusic(music)
+            return "Held the picture"
+        case "overlay": return try overlay(o)
+        case "clean":
+            guard let a = o["amount"], !a.isNull, a != .num(0) else { clean = nil; return "Voice as recorded" }
+            clean = try real(a, "amount", 0, 1)
+            return "Cleaned the voice"
         case "layer":
             let l = try oneOf(o["layer"], LAYERS, "layer")
             if let db = o["db"] { layers[l]!.db = try real(db, "volume", -60, 12) }
@@ -457,6 +571,7 @@ public struct Edit: Equatable {
             if let v = o["move"] { t.move = v.isNull ? nil : try oneOf(v, TEXT_MOVES, "move") }
             if let v = o["color"] { t.color = v.isNull ? nil : try colour(v) }
             if let v = o["size"] { t.size = v.isNull ? nil : try real(v, "size", 0.4, 4) }
+            if let v = o["behind"] { t.behind = v.truthy }
             if let index { texts[index] = t } else { texts.append(t) }
             return "Text"
         case "sound":
@@ -475,14 +590,20 @@ public struct Edit: Equatable {
             if index == nil || o["dur"] != nil { s.dur = try int(o["dur"], "dur", 1, MAX_FRAMES) }
             if index == nil || o["name"] != nil { s.name = try str(o["name"], "name", 200) }
             if let v = o["db"] { s.db = try real(v, "volume", -60, 12) }
+            if let v = o["fadeIn"] { s.fadeIn = v.isNull ? nil : try int(v, "fadeIn", 0, MAX_FRAMES) }
+            if let v = o["fadeOut"] { s.fadeOut = v.isNull ? nil : try int(v, "fadeOut", 0, MAX_FRAMES) }
             if let index { sounds[index] = s } else { sounds.append(s) }
             return s.kind == "music" ? "Music" : s.kind == "fx" ? "Sound effect" : "Voice"
         case "captions":
             if let v = o["on"] { captions.on = v.truthy }
             if let v = o["style"] { captions.style = try oneOf(v, CAPTION_STYLES, "style") }
+            if let v = o["color"] { captions.color = v.isNull ? nil : try colour(v) }
+            if let v = o["size"] { captions.size = v.isNull ? nil : try real(v, "size", 0.4, 3) }
+            if let v = o["y"] { captions.y = v.isNull ? nil : try real(v, "y", 0.05, 0.97) }
+            if let v = o["caps"] { captions.caps = v.isNull ? nil : v.truthy }
             if let fix = o["fix"], fix.truthy {
                 let w = fix["word"]?.string ?? ""
-                if w.range(of: "^v[0-9]+:[0-9]+$", options: .regularExpression) == nil { throw EditError("a word is named like v3:120") }
+                if w.range(of: "^[vm][0-9]+:[0-9]+$", options: .regularExpression) == nil { throw EditError("a word is named like v3:120") }
                 if fix["text"] == .null { captions.fixes[w] = nil } else { captions.fixes[w] = try str(fix["text"], "word", 80) }
             }
             return "Captions"
@@ -527,6 +648,54 @@ public struct Edit: Equatable {
         }
     }
 
+    private mutating func overlay(_ o: JSON) throws -> String {
+        var v: FilmOverlay, index: Int?
+        if o["id"]?.truthy == true {
+            guard let i = overlays.firstIndex(where: { $0.id == o["id"]?.string }) else { throw EditError("no such overlay") }
+            if o["remove"]?.truthy == true { overlays.remove(at: i); return "Removed an overlay" }
+            v = overlays[i]; index = i
+        } else {
+            v = FilmOverlay(id: "o\(next)", kind: try oneOf(o["kind"] ?? .str("media"), OVERLAY_KINDS, "kind"))
+            next += 1
+            // Shapes start small in the middle, media as large as the picture.
+            if v.kind != "media" { v.w = 0.3; v.h = v.kind == "arrow" ? nil : 0.3; v.round = v.kind == "ring" || v.kind == "spot" ? 1 : 0.1 }
+        }
+        if index == nil || o["at"] != nil { let a = try anchor(o["at"]); v.clip = a.clip; v.f = a.f }
+        if let x = o["src"] { v.src = try ver(x) }
+        if (v.kind == "media") != (v.src != nil) { throw EditError(v.src == nil ? "say which media to show, such as m1" : "only media has a source") }
+        if let x = o["in"] { v.inF = try int(x, "in") }
+        if let x = o["dur"] { v.dur = try int(x, "dur", 1, MAX_FRAMES) }
+        try Edit.dress(&v, o)
+        if o["front"]?.truthy == true, let i = index { overlays.remove(at: i); index = nil }
+        if o["back"]?.truthy == true, let i = index { overlays.remove(at: i); overlays.insert(v, at: 0); return "Moved an overlay to the back" }
+        if let index { overlays[index] = v } else { overlays.append(v) }
+        return v.kind == "media" ? "Overlay" : v.kind.prefix(1).uppercased() + v.kind.dropFirst()
+    }
+    /// How an overlay looks, the same for an edit and for a saved file.
+    static func dress(_ v: inout FilmOverlay, _ o: JSON) throws {
+        func number(_ k: String, _ lo: Double, _ hi: Double) throws -> Double? { try o[k].flatMap { $0.isNull ? nil : try real($0, k, lo, hi) } }
+        // A little outside the picture is allowed, so that things can slide in or be half cut off.
+        if let x = try number("x", -1, 2) { v.x = x }
+        if let x = try number("y", -1, 2) { v.y = x }
+        if let x = try number("w", 0.01, 4) { v.w = x }
+        if o["h"] != nil { v.h = try number("h", 0.01, 4) }
+        if let t = o["to"] {
+            v.to = t.isNull ? nil : Place(x: try real(t["x"] ?? .num(v.x), "x", -1, 2), y: try real(t["y"] ?? .num(v.y), "y", -1, 2), w: try real(t["w"] ?? .num(v.w), "w", 0.01, 4))
+        }
+        if let x = try number("round", 0, 1) { v.round = x }
+        if let x = try number("opacity", 0, 1) { v.opacity = x }
+        if let x = try number("angle", -360, 360) { v.angle = x }
+        if let x = o["flip"] { v.flip = x.truthy }
+        if let x = o["shadow"] { v.shadow = x.truthy }
+        if let x = o["person"] { v.person = x.truthy }
+        if o["db"] != nil { v.db = try number("db", -60, 12) }
+        if o["amount"] != nil { v.amount = try number("amount", 0, 1) }
+        if let k = o["key"] { v.key = k.isNull ? nil : ColorKey(color: try colour(k["color"]), range: try real(k["range"] ?? .num(0.35), "range", 0.02, 1)) }
+        if let x = o["blend"] { v.blend = x.isNull ? nil : try oneOf(x, BLENDS, "blend") }
+        if let x = o["move"] { v.move = x.isNull ? nil : try oneOf(x, OVERLAY_MOVES, "move") }
+        if let x = o["color"] { v.color = x.isNull ? nil : try colour(x) }
+    }
+
     // MARK: locks
 
     private func lockGroups() -> [[Lock]] {
@@ -549,9 +718,17 @@ public struct Edit: Equatable {
             for l in group {
                 if c.src != l.src || c.inF >= l.out || c.out <= l.inF { continue }
                 let a = max(c.inF, l.inF), b = min(c.out, l.out), sp = c.rate
-                let look = "\(sp)|\(String(describing: c.zoom))|\((c.gain ?? [:]).sorted { $0.key < $1.key })"
+                var look = "\(sp)|\(String(describing: c.zoom))|\((c.gain ?? [:]).sorted { $0.key < $1.key })"
+                    + (c.hold.map { "|held \($0)" } ?? "") + (c.flip || c.turn != 0 || c.backdrop != nil ? "|\(c.flip) \(c.turn) \(c.backdrop ?? 0)" : "")
                     + (c.hasEffects ? "|\(c.zoomTo != nil || c.enter != nil || c.leave != nil ? "\(c.inF) \(c.out)" : "")|\(String(describing: c.zoomTo))|\(c.look?.preset ?? "")\((c.look?.values ?? [:]).sorted { $0.key < $1.key })|\(String(describing: c.enter))|\(String(describing: c.leave))" : "")
                 let from = p.at + jsRound(Double(a - c.inF) / sp), to = p.at + jsRound(Double(b - c.inF) / sp)
+                // Where two clips cross, the one before is seen here too, so it counts as part of this one.
+                if let j = c.enter, JOINS.contains(j.type), p.index > 0, from < p.at + min(j.dur, max(1, p.end - p.at)) {
+                    var before = placed[p.index - 1].clip
+                    before.id = ""; before.gain = nil; before.enter = nil
+                    if before.zoomTo == nil { before.inF = 0 }
+                    look += "|over \(before)"
+                }
                 let touches = parts.last.map { $0.to == from } ?? false
                 if touches, let q = parts.last, q.l == l, q.b == a, q.look == look { parts[parts.count - 1].b = b; parts[parts.count - 1].to = to }
                 else { parts.append(Part(l: l, a: a, b: b, from: from, to: to, look: look, touches: touches)) }
@@ -570,11 +747,23 @@ public struct Edit: Equatable {
         }
         let fixes = captions.fixes.filter { k, _ in group.contains { k.hasPrefix("\($0.src):") } }.sorted { $0.key < $1.key }
         var s = "\(String(describing: duck)) \(musicRuns) \(captions.on) \(captions.style) \(fixes)"
+        s += " \(captions.color ?? "") \(captions.size ?? 1) \(captions.y ?? 0) \(captions.caps.map { "\($0)" } ?? "") \(clean ?? 0)"
         let heard = sounds.compactMap { t in anchorAt(clip: t.clip, f: t.f).map { (t, $0) } }
         for p in parts {
             let inside = shown.filter { $0.1 < p.to && $0.1 + $0.0.dur > p.from }
-                .map { "\($0.1 - p.from) \($0.0.dur) \($0.0.x) \($0.0.y) \($0.0.style) \($0.0.text) \($0.0.move ?? "") \($0.0.color ?? "") \($0.0.size ?? 1)" }
-            let sounding = heard.filter { $0.1 < p.to && $0.1 + $0.0.dur > p.from }.map { "\($0.1 - p.from) \($0.0.dur) \($0.0.file) \($0.0.db) \($0.0.kind)" }
+                .map { "\($0.1 - p.from) \($0.0.dur) \($0.0.x) \($0.0.y) \($0.0.style) \($0.0.text) \($0.0.move ?? "") \($0.0.color ?? "") \($0.0.size ?? 1) \($0.0.behind)" }
+            // Everything about an overlay but its name and which clip it hangs on.
+            let over = overlays.compactMap { v in anchorAt(clip: v.clip, f: v.f).map { (v, $0) } }.filter { $0.1 < p.to && $0.1 + $0.0.dur > p.from }.map { v, at -> String in
+                var same = v
+                same.id = ""; same.clip = ""; same.f = at - p.from
+                return "\(same)"
+            }
+            if !over.isEmpty { s += "\n\(over)" }
+            let sounding = heard.filter { $0.1 < p.to && $0.1 + $0.0.dur > p.from }.map { v, at -> String in
+                var same = v
+                same.id = ""; same.clip = ""; same.name = ""; same.f = at - p.from
+                return "\(same)"
+            }
             if !sounding.isEmpty { s += "\n\(sounding)" }
             s += "\n\(p.l.id) \(p.a) \(p.b) \(p.look) \(p.touches) \(music(p)) \(pts.map { volume(p, $0.0, $0.1) }) \(inside)"
         }
@@ -605,8 +794,8 @@ private func colour(_ v: JSON?) throws -> String {
     throw EditError("a colour is written like #ff6a5c")
 }
 private func ver(_ v: JSON?) throws -> String {
-    if let s = v?.string, s.range(of: "^v[0-9]+$", options: .regularExpression) != nil { return s }
-    throw EditError("a source must be a version such as v3")
+    if let s = v?.string, s.range(of: "^[vm][0-9]+$", options: .regularExpression) != nil { return s }
+    throw EditError("a source must be a version such as v3 or added media such as m1")
 }
 /// Number.toFixed(1): exact quarters round up, unlike printf.
 func toFixed1(_ x: Double) -> String {
@@ -634,6 +823,10 @@ extension Edit {
             }
             if let t = c.enter { o["enter"] = .object(["type": s(t.type), "dur": .int(t.dur)]) }
             if let t = c.leave { o["leave"] = .object(["type": s(t.type), "dur": .int(t.dur)]) }
+            if let v = c.hold { o["hold"] = .int(v) }
+            if c.flip { o["flip"] = .bool(true) }
+            if c.turn != 0 { o["turn"] = .int(c.turn) }
+            if let v = c.backdrop { o["backdrop"] = n(v) }
             if let g = c.gain { o["gain"] = .obj(LAYERS.compactMap { l in g[l].map { JSON.Pair(l, n($0)) } }) }
             return o
         }
@@ -648,6 +841,7 @@ extension Edit {
                 if let v = t.move { o["move"] = s(v) }
                 if let v = t.color { o["color"] = s(v) }
                 if let v = t.size { o["size"] = n(v) }
+                if t.behind { o["behind"] = .bool(true) }
                 return o
             }),
             "captions": .object(["on": .bool(captions.on), "style": s(captions.style), "fixes": .obj(captions.fixes.sorted { $0.key < $1.key }.map { .init($0.key, s($0.value)) })]),
@@ -661,8 +855,22 @@ extension Edit {
         ])
         // Written only when there is one, so a film without them keeps the shape the web version writes.
         if !sounds.isEmpty {
-            all["sounds"] = .arr(sounds.map { .object(["id": s($0.id), "kind": s($0.kind), "file": s($0.file), "name": s($0.name), "clip": s($0.clip), "f": .int($0.f), "dur": .int($0.dur), "db": n($0.db)]) })
+            all["sounds"] = .arr(sounds.map {
+                var j = JSON.object(["id": s($0.id), "kind": s($0.kind), "file": s($0.file), "name": s($0.name), "clip": s($0.clip), "f": .int($0.f), "dur": .int($0.dur), "db": n($0.db)])
+                if let v = $0.fadeIn { j["fadeIn"] = .int(v) }
+                if let v = $0.fadeOut { j["fadeOut"] = .int(v) }
+                return j
+            })
         }
+        if let clean { all["clean"] = n(clean) }
+        if captions.color != nil || captions.size != nil || captions.y != nil || captions.caps != nil, var c = all["captions"] {
+            if let v = captions.color { c["color"] = s(v) }
+            if let v = captions.size { c["size"] = n(v) }
+            if let v = captions.y { c["y"] = n(v) }
+            if let v = captions.caps { c["caps"] = .bool(v) }
+            all["captions"] = c
+        }
+        if !overlays.isEmpty { all["overlays"] = .arr(overlays.map(\.json)) }
         return all
     }
 
@@ -704,8 +912,12 @@ extension Edit {
                 k.zoomTo = Zoom(scale: try ranged(z["scale"], 1, 4, 1), x: try ranged(z["x"], 0, 1, 0.5), y: try ranged(z["y"], 0, 1, 0.5))
             }
             if let l = c["look"] { k.look = try Edit.look(l) }
-            if let t = c["enter"] { k.enter = try Edit.transition(t) }
-            if let t = c["leave"] { k.leave = try Edit.transition(t) }
+            if let t = c["enter"] { k.enter = try Edit.transition(t, joins: true) }
+            if let t = c["leave"] { k.leave = try Edit.transition(t, joins: false) }
+            if let v = c["hold"], !v.isNull { k.hold = try whole(v, 1, 100_000) }
+            k.flip = c["flip"]?.boolValue ?? false
+            if let v = c["turn"], !v.isNull { k.turn = try whole(v, 0, 270); if k.turn % 90 != 0 { throw bad() } }
+            if let v = c["backdrop"], !v.isNull { k.backdrop = try ranged(v, 0, 1, 0) }
             if let g = c["gain"]?.pairs { k.gain = Dictionary(try g.map { ($0.k, try ranged($0.v, -60, 12, 0)) }, uniquingKeysWith: { $1 }) }
             length += k.length
             if length > MAX_FRAMES { throw EditError("this edit list describes a film that is too long") }
@@ -726,15 +938,33 @@ extension Edit {
             return FilmText(id: id, dur: try whole(t["dur"] ?? .int(90), 1), x: try ranged(t["x"], 0, 1, 0.5), y: try ranged(t["y"], 0, 1, 0.8),
                             style: TEXT_STYLES.contains(style) ? style : "title", clip: c, f: try whole(t["f"]), text: text,
                             move: t["move"]?.string.flatMap { TEXT_MOVES.contains($0) ? $0 : nil },
-                            color: try? colour(t["color"]), size: t["size"].flatMap { $0.isNull ? nil : $0 } == nil ? nil : try ranged(t["size"], 0.4, 4, 1))
+                            color: try? colour(t["color"]), size: t["size"].flatMap { $0.isNull ? nil : $0 } == nil ? nil : try ranged(t["size"], 0.4, 4, 1),
+                            behind: t["behind"]?.boolValue ?? false)
         }
         sounds = try list(j["sounds"], 200).map { t in
             guard let id = t["id"]?.string, let c = t["clip"]?.string, let file = t["file"]?.string, soundFile(file), let kind = t["kind"]?.string, SOUND_KINDS.contains(kind) else { throw bad() }
-            return FilmSound(id: id, kind: kind, file: file, name: String((t["name"]?.string ?? "").prefix(200)), clip: c, f: try whole(t["f"]), dur: try whole(t["dur"], 1), db: try ranged(t["db"], -60, 12, 0))
+            return FilmSound(id: id, kind: kind, file: file, name: String((t["name"]?.string ?? "").prefix(200)), clip: c, f: try whole(t["f"]), dur: try whole(t["dur"], 1), db: try ranged(t["db"], -60, 12, 0),
+                             fadeIn: try t["fadeIn"].flatMap { $0.isNull ? nil : $0 }.map { try whole($0) }, fadeOut: try t["fadeOut"].flatMap { $0.isNull ? nil : $0 }.map { try whole($0) })
+        }
+        overlays = try list(j["overlays"], 300).map { t in
+            guard let id = t["id"]?.string, let c = t["clip"]?.string, let kind = t["kind"]?.string, OVERLAY_KINDS.contains(kind) else { throw bad() }
+            var v = FilmOverlay(id: id, kind: kind, clip: c, f: try whole(t["f"]), dur: try whole(t["dur"], 1, MAX_FRAMES))
+            v.inF = try whole(t["in"] ?? .int(0))
+            if let src = t["src"], !src.isNull { v.src = try ver(src) }
+            if (kind == "media") != (v.src != nil) { throw bad() }
+            try Edit.dress(&v, t)
+            return v
         }
         let look = j["captions"]?["style"]?.string ?? "phrase"
         captions = Captions(on: j["captions"]?["on"]?.boolValue ?? false, style: CAPTION_STYLES.contains(look) ? look : "phrase",
                             fixes: Dictionary((j["captions"]?["fixes"]?.pairs ?? []).compactMap { p in p.v.string.map { (p.k, $0) } }, uniquingKeysWith: { $1 }))
+        if let c = j["captions"] {
+            captions.color = try? colour(c["color"])
+            if let v = c["size"], !v.isNull { captions.size = try ranged(v, 0.4, 3, 1) }
+            if let v = c["y"], !v.isNull { captions.y = try ranged(v, 0.05, 0.97, 0.85) }
+            captions.caps = c["caps"]?.boolValue
+        }
+        if let v = j["clean"], !v.isNull { clean = try ranged(v, 0, 1, 1) }
         locks = try list(j["locks"], 200).map { l in
             guard let id = l["id"]?.string, let src = l["src"]?.string else { throw bad() }
             return Lock(id: id, group: l["group"]?.string, src: src, inF: try whole(l["in"]), out: try whole(l["out"]))
@@ -747,10 +977,33 @@ extension Edit {
         }
         if Set(clips.map(\.id)).count != clips.count { throw EditError("this edit list uses one clip name twice") }
         // New names count up from `next`, so it must lie above every number already in use.
-        let ids = clips.map(\.id) + texts.map(\.id) + points.map(\.id) + locks.map(\.id) + locks.compactMap(\.group) + proposals.map(\.id)
+        let ids = clips.map(\.id) + texts.map(\.id) + points.map(\.id) + locks.map(\.id) + locks.compactMap(\.group) + proposals.map(\.id) + sounds.map(\.id) + overlays.map(\.id)
         for id in ids {
             let digits = String(id.reversed().prefix { "0123456789".contains($0) }.reversed())
             if let n = Int(digits), n >= next, n < 50_000_000 { next = n + 1 }
         }
+    }
+}
+
+extension FilmOverlay {
+    /// Only what differs from a plain one is written.
+    public var json: JSON {
+        var o = JSON.object(["id": .str(id), "kind": .str(kind), "clip": .str(clip), "f": .int(f), "dur": .int(dur), "x": .num(x), "y": .num(y), "w": .num(w)])
+        if let src { o["src"] = .str(src); o["in"] = .int(inF) }
+        if let h { o["h"] = .num(h) }
+        if let to { o["to"] = .object(["x": .num(to.x), "y": .num(to.y), "w": .num(to.w)]) }
+        if round != 0 { o["round"] = .num(round) }
+        if opacity != 1 { o["opacity"] = .num(opacity) }
+        if angle != 0 { o["angle"] = .num(angle) }
+        if flip { o["flip"] = .bool(true) }
+        if shadow { o["shadow"] = .bool(true) }
+        if person { o["person"] = .bool(true) }
+        if let db { o["db"] = .num(db) }
+        if let key { o["key"] = .object(["color": .str(key.color), "range": .num(key.range)]) }
+        if let blend { o["blend"] = .str(blend) }
+        if let move { o["move"] = .str(move) }
+        if let color { o["color"] = .str(color) }
+        if let amount { o["amount"] = .num(amount) }
+        return o
     }
 }

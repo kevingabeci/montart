@@ -18,8 +18,9 @@ public final class FolderStore: PartStore {
         case .comments: return folder.appendingPathComponent(".v2/comments/comments.json")
         case .extra: return folder.appendingPathComponent(".kgr/extra.json")
         case .edit: return folder.appendingPathComponent(".kgr/edit.json")
+        case .media: return folder.appendingPathComponent(".kgr/media.json")
         case .words(let v):
-            guard v.range(of: "^v[0-9]+$", options: .regularExpression) != nil else { throw EditError("a version looks like v3") }
+            guard v.range(of: "^[vm][0-9]+$", options: .regularExpression) != nil else { throw EditError("a version looks like v3") }
             return folder.appendingPathComponent("out/words/\(v).json")
         }
     }
@@ -40,7 +41,7 @@ public final class FolderStore: PartStore {
             try backup(u, part.key)
             if part == .edit { lastEditBackup = Date() }
         }
-        if part == .extra || part == .edit {
+        if part == .extra || part == .edit || part == .media {
             let ignore = folder.appendingPathComponent(".kgr/.gitignore")
             if !FileManager.default.fileExists(atPath: ignore.path) { try writeAtomic(Data("*\n".utf8), to: safe(ignore)) }
         }

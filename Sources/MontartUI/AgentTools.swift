@@ -16,6 +16,7 @@ enum AgentTools {
             var o = JSON.object(["description": .str(f.2)])
             if f.1 == "frames" { o["type"] = .str("array"); o["items"] = .object(["type": .str("integer")]) }
             else if f.1 == "words" { o["type"] = .str("array"); o["items"] = .object(["type": .str("string")]) }
+            else if f.1 == "numbers" { o["type"] = .str("array"); o["items"] = .object(["type": .str("number")]) }
             else if f.1 == "objects" { o["type"] = .str("array"); o["items"] = .object(["type": .str("object")]) }
             else { o["type"] = .str(f.1) }
             return .init(f.0, o)
@@ -33,13 +34,17 @@ enum AgentTools {
         {"op":"split","at":f}  {"op":"remove","from":f,"to":f} takes a stretch out and closes the gap
         {"op":"trim","clip":"k1","edge":"in"|"out","to":source frame}  {"op":"move","clip":"k1","index":n}
         {"op":"replace","from":f,"to":f,"src":"v2","in":source frame} shows another version there
-        {"op":"clip","clip":"k1", ...} with any of: "speed":0.25..4; "zoom":{"scale":1..4,"x":0..1,"y":0..1}; "zoomTo": same shape, a slow move to that zoom; "gain":{"voice":dB}; "look":{"preset":name,"brightness":-0.5..0.5,"contrast":0.5..1.6,"saturation":0..2,"warmth":-1..1,"vignette":0..1,"glow":0..1,"grain":0..1,"blur":0..1}; "enter" or "leave":{"type":name,"dur":frames} an effect on the first or last frames. null clears any of them. Effects cover a whole clip, so split first to treat only a part.
-        Look presets: \(LOOK_NAMES.joined(separator: ", ")). Edge effects: \(TRANSITIONS.joined(separator: ", ")). For a transition over a cut give the first clip "leave" and the next "enter" of the same type.
-        {"op":"text","at":f,"text":"...","dur":frames,"x":0..1,"y":0..1 from the top,"style":"title"|"label"|"plain","move":"fade"|"pop"|"rise"|"type","color":"#rrggbb","size":0.4..4}; with "id" it changes that text, with "id" and "remove":true it goes
-        {"op":"captions","on":true,"style":"word"|"phrase"|"plain"}  {"op":"captions","fix":{"word":"v1:12","text":"Montart"}} corrects a word
+        {"op":"insert","at":f,"src":"m1","in":frame of it,"out":frame of it} puts added media into the film; what follows moves on. Media is counted at the film's frame rate
+        {"op":"freeze","at":f,"dur":frames} holds the picture there, silent
+        {"op":"overlay","kind":"media"|"blur"|"pixel"|"spot"|"box"|"ring"|"arrow","at":f,"dur":frames,"x","y": centre 0..1 from the top left,"w": share of the width,"h": share of the height (leave out for the media's own shape), ...} lays something over the film without changing its length: a cutaway (w 1, h 1), picture in picture (w 0.28), a logo; blur or pixel hides a part, spot darkens all else, box, ring and arrow point at something. Also: "src":"m1" and "in":frame (media only), "to":{"x","y","w"} a slow move, "round":0..1, "opacity", "angle": degrees, "flip", "shadow", "move":"fade"|"pop"|"rise"|"left"|"right", "color":"#rrggbb", "amount":0..1 strength or line, "blend":"screen"|"multiply"|"overlay"|"soft"|"add", "person":true only the person cut out, "key":{"color":"#00b140","range":0.4} removes a green screen, "db":0 to hear its sound (silent without). With "id" it changes that one; "remove":true; "front":true
+        An arrow points right before "angle" turns it clockwise about its centre; its length is w.
+        {"op":"clip","clip":"k1", ...} with any of: "flip":true; "turn":0|90|180|270; "backdrop":0..1 softens what is behind the person; "hold":frames for a held picture; "speed":0.25..4; "zoom":{"scale":1..4,"x":0..1,"y":0..1}; "zoomTo": same shape, a slow move to that zoom; "gain":{"voice":dB}; "look":{"preset":name,"brightness":-0.5..0.5,"contrast":0.5..1.6,"saturation":0..2,"warmth":-1..1,"vignette":0..1,"glow":0..1,"grain":0..1,"blur":0..1}; "enter" or "leave":{"type":name,"dur":frames} an effect on the first or last frames. null clears any of them. Effects cover a whole clip, so split first to treat only a part.
+        Look presets: \(LOOK_NAMES.joined(separator: ", ")). Edge effects: \(TRANSITIONS.joined(separator: ", ")). For a transition where both pictures are seen, give the clip AFTER the cut "enter" with one of: \(JOINS.joined(separator: ", ")); the length of the film stays the same. For the others give the first clip "leave" and the next "enter" of the same type.
+        {"op":"text","at":f,"text":"...","dur":frames,"x":0..1,"y":0..1 from the top,"style":"title"|"label"|"plain","move":"fade"|"pop"|"rise"|"type","color":"#rrggbb","size":0.4..4,"behind":true to stand behind the person}; with "id" it changes that text, with "id" and "remove":true it goes
+        {"op":"captions","on":true,"style":"word"|"phrase"|"plain"|"pop"|"karaoke"|"glow","color":"#rrggbb" of the spoken word,"size":0.4..3,"y":0.05..0.97,"caps":bool}; pop, karaoke and glow follow the voice word by word, pop suits Shorts  {"op":"captions","fix":{"word":"v1:12","text":"Montart"}} corrects a word
         {"op":"layer","layer":"voice"|"music"|"beds"|"fx","db":-60..12,"mute":bool}  {"op":"point","layer":l,"at":f,"db":n} a volume point, joined by lines
-        {"op":"duck","on":true,"db":-8,"fade":9} music lower under the voice  {"op":"musicRuns","on":true} music keeps going under cuts
-        {"op":"sound","id":"a4","db":-60..12,"at":f,"dur":frames} changes an added sound, with "remove":true it goes. New ones come from add_sound.
+        {"op":"duck","on":true,"db":-8,"fade":9} music lower under the voice  {"op":"musicRuns","on":true} music keeps going under cuts  {"op":"clean","amount":0..1} takes noise and echo off the voice, null for as recorded
+        {"op":"sound","id":"a4","db":-60..12,"at":f,"dur":frames,"fadeIn":frames,"fadeOut":frames} changes an added sound, with "remove":true it goes. New ones come from add_sound.
         """, [("label", "string", "What this step does, in a few plain words, shown to the person"), ("edits", "objects", "The edits, in order")], need: ["label", "edits"]),
         tool("add_sound", "Makes a sound with ElevenLabs and lays it over the film. music plays from `at`, by default the whole film, and goes lower under the voice. fx is a sound effect described in words. voice speaks the text.", [
             ("kind", "string", "music, fx or voice"), ("text", "string", "What it should sound like, or the words to speak"), ("at", "integer", "First frame. Music starts at 0 if left out, others at the playhead"),
@@ -47,9 +52,9 @@ enum AgentTools {
         tool("undo", "Takes back the last step, only if you made it."),
         tool("answer_note", "Replies to a note and marks it. Mark fixed only after the edit is made and looked at.", [("note", "string", "Such as c5"), ("reply", "string", "One short sentence"), ("fixed", "boolean", "The note is dealt with")], need: ["note", "reply"]),
         tool("check", "Runs every check on the film: cut-off and overlapping text, empty pictures, cuts inside words, music or effects over the voice, silence. Takes a while on a long film."),
-        tool("export_clip", "Saves one stretch of the film as its own video in Movies/Montart. The film itself stays as it is. A tall clip is at most 60 seconds. Look at the stretch first to choose the crop.", [
+        tool("export_clip", "Saves one stretch of the film as its own video in Movies/Montart. The film itself stays as it is. A tall clip is at most 3 minutes and follows the person in it unless you give a crop. Look at the stretch first to choose the crop.", [
             ("name", "string", "File name"), ("from", "integer", "First frame"), ("to", "integer", "Frame after the last"), ("tall", "boolean", "1080 by 1920 for Shorts, Reels and TikTok. Otherwise the film's own shape"),
-            ("crop", "number", "Tall only: centre of the part that stays, 0 left to 1 right"), ("captions", "string", "word, phrase, plain, or none"), ("title", "string", "Optional words over the first three seconds")], need: ["name", "from", "to"]),
+            ("crop", "number", "Tall only: a fixed centre for the part that stays, 0 left to 1 right. Leave out to follow the person"), ("captions", "string", "pop, karaoke, glow, word, phrase, plain, or none"), ("title", "string", "Optional words over the first three seconds")], need: ["name", "from", "to"]),
         tool("story", "The story cards of a new video: title, shape, cards, and the pictures the person gave."),
         tool("write_cards", """
         Writes the cards of a new video. Each card is one scene. Montart draws and animates it and the chosen voice reads `say`.
@@ -63,6 +68,14 @@ enum AgentTools {
               ("only_these", "boolean", "Replace only the cards given, by id, and leave the others")], need: ["cards"]),
         tool("see_cards", "Draws up to 8 cards as they will look, near their end or at a given second.", [("cards", "words", "Card ids"), ("seconds", "number", "Seconds after the card starts")], need: ["cards"]),
         tool("make_film", "Makes the film from the cards and opens it. Only when the person has said the cards are good. Made again it becomes a new version."),
+        tool("studio_guide", "How to write a film script for the Studio. Topics: \(StudioTools.topics.joined(separator: ", ")).", [("topic", "string", "start if left out")]),
+        tool("write_scene", "Writes a whole script in the Studio, runs it and says what is wrong with it. Without scene it starts a new one: a piece for the open film, or with film a film of its own.", [
+            ("name", "string", "A short title"), ("script", "string", "The whole script"), ("scene", "string", "The id of a scene to write over"), ("film", "boolean", "A film of its own"), ("clear", "boolean", "Without a background, to lie over the film")], need: ["name", "script"]),
+        tool("change_scene", "Changes parts of the open script. Each change is {\"old\": text that is in the script exactly once, \"new\": what comes in its place}. settings is an object of the script's settings by name.", [("changes", "objects", "The changes, in order"), ("settings", "object", "Values for settings"), ("scene", "string", "Another scene than the open one")]),
+        tool("see_scene", "Looks at the scene: a sheet of the whole film, or of the seconds given, or six frames in a row around a moment, or one moment large.", [("times", "numbers", "Seconds to look at"), ("around", "number", "Six frames in a row around this second"), ("large", "boolean", "The first of times, large"), ("scene", "string", "Another scene than the open one")]),
+        tool("check_scene", "Runs every check on the open scene before it is made: words cut off, crossing, too small, too brief or hard to read, harmful flashing, jumps, empty stretches, sound that misses its picture.", [("scene", "string", "Another scene than the open one")]),
+        tool("make_scene", "Makes the scene in full quality. A piece goes to the added media, or straight into or over the film. A film of its own opens in the editor. Made again it takes the old one's place. Look at it and check it first.", [
+            ("place", "string", "bin, insert or over"), ("at", "integer", "Frame of the film to put it at, the playhead if left out"), ("scene", "string", "Another scene than the open one")]),
         tool("show", "Moves the person's playhead to a frame.", [("frame", "integer", "Frame")], need: ["frame"]),
         tool("remember", "Keeps a rule about this person's taste for every later film. Use it when they say how they like things in general, not for a one-off fix.", [("rule", "string", "One plain sentence")], need: ["rule"]),
         tool("forget", "Drops a remembered rule.", [("id", "string", "Such as s3")], need: ["id"]),
@@ -82,6 +95,7 @@ extension Model {
 
     private func tool(_ name: String, _ a: JSON) async throws -> ToolAnswer {
         if let done = try await storyTool(name, a) { return done }
+        if let done = try await studioTool(name, a) { return done }
         if name == "remember" || name == "forget" { return try styleTool(name, a) }
         guard let p = project, let e = state?.edit else { throw EditError("no video is open in Montart") }
         switch name {
@@ -199,8 +213,16 @@ extension Model {
         s += "\n\nClips:\n\(clipFacts(e))"
         let texts = e.texts.compactMap { t in e.anchorAt(clip: t.clip, f: t.f).map { "\(t.id) at \($0) for \(t.dur), \(t.style), x \(t.x), y \(t.y)\(t.move.map { ", \($0)" } ?? ""): \(t.text)" } }
         if !texts.isEmpty { s += "\n\nTexts:\n" + texts.joined(separator: "\n") }
+        if !bin.isEmpty {
+            s += "\n\nAdded media, for insert and overlay:\n" + bin.map { "\($0.id) \($0.picture != nil ? "picture" : "video of \($0.frames(at: e.fps)) frames\($0.hasSound ? "" : ", silent")"), \(Int($0.size.width)) by \(Int($0.size.height)): \($0.label)" }.joined(separator: "\n")
+        }
+        let onBeat = beatFrames(e)
+        if !onBeat.isEmpty { s += "\n\nBeats of the music, to cut on: " + onBeat.prefix(400).map(String.init).joined(separator: " ") }
+        let over = e.overlays.compactMap { v in e.anchorAt(clip: v.clip, f: v.f).map { "at \($0) for \(v.dur): \(v.json.line)" } }
+        if !over.isEmpty { s += "\n\nLaid over the film, the last in front:\n" + over.joined(separator: "\n") }
         let sounds = e.sounds.compactMap { t in e.anchorAt(clip: t.clip, f: t.f).map { "\(t.id) \(t.kind) at \($0) for \(t.dur), \(Int(t.db)) dB: \(t.name)" } }
         if !sounds.isEmpty { s += "\n\nAdded sounds:\n" + sounds.joined(separator: "\n") }
+        s += e.clean.map { "\n\nThe voice is cleaned, \(Int($0 * 100)) percent." } ?? ""
         s += "\n\nCaptions \(e.captions.on ? "on, \(e.captions.style)" : "off"). Layers: " + LAYERS.map { "\($0) \(Int(e.layers[$0]!.db)) dB\(e.layers[$0]!.mute ? " muted" : "")" }.joined(separator: ", ")
             + ". Music under voice \(e.duck.map { "\(Int($0.db)) dB" } ?? "off")."
         let ch = chapters.compactMap { c in e.toEdited(e.base, (c.at * e.fps).rounded()).first.map { "\($0) \(c.label)" } }
@@ -211,6 +233,8 @@ extension Model {
             return "\(n.id) at \(editedFrame(n).map(String.init) ?? "a part that was cut out")\(end.map { " to \($0)" } ?? "")\(n.kind.map { ", \($0)" } ?? "")\(n.action.map { ", \($0)" } ?? "")\(n.draw.isEmpty ? "" : ", with a drawing around x \(middle(n.draw, 0)), y \(middle(n.draw, 1))"): \(n.text)"
                 + n.replies.map { "\n   \($0.by == "agent" ? "you" : "person"): \($0.text)" }.joined()
         }.joined(separator: "\n"))
+        let scenes = project.map { library.scripts(home: $0.ref.id) + (library.script($0.ref.id).map { [$0] } ?? []) } ?? []
+        if !scenes.isEmpty { s += "\n\nStudio scenes:\n" + scenes.prefix(40).map { "\($0.id) \($0.name)\($0.media.map { ", made as \($0)" } ?? "")" }.joined(separator: "\n") }
         if !e.locks.isEmpty { s += "\n\nSome stretches are locked; an edit that changes them is refused." }
         return s
     }
@@ -220,7 +244,7 @@ extension Model {
     }
 
     private func pictures(_ e: Edit, _ frames: [Int]) async throws -> [(Int, Data)] {
-        guard let base = media[e.clips[0].src] else { throw EditError("the video for this edit is missing") }
+        guard let base = media[e.base] else { throw EditError("the video for this edit is missing") }
         await hearVoices(e)
         var input = buildInput(e)
         let k = min(1, 960 / max(base.size.width, base.size.height))
@@ -261,7 +285,10 @@ extension Model {
         exportProgress = 0
         defer { exportProgress = nil }
         await hearVoices(cut)
-        let r = try await Exporter.run(buildInput(cut), kind: tall ? .short : .youtube, range: (from, to), crop: min(1, max(0, a["crop"]?.double ?? 0.5)), to: url) { x in
+        try await cleanVoices(cut)
+        var options = ExportOptions(), path: [Double]?
+        if tall, a["crop"]?.double == nil { options.fit = .follow; path = try await follow(cut, from: from, to: to) }
+        let r = try await Exporter.run(buildInput(cut), kind: tall ? .short : .youtube, range: (from, to), crop: min(1, max(0, a["crop"]?.double ?? 0.5)), path: path, options: options, to: url) { x in
             Task { @MainActor [weak self] in if self?.exportProgress != nil { self?.exportProgress = x } }
         }
         agent.saved(url)

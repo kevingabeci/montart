@@ -44,6 +44,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 	<key>NSHighResolutionCapable</key><true/>
 	<key>ITSAppUsesNonExemptEncryption</key><false/>
 	<key>NSSpeechRecognitionUsageDescription</key><string>Montart writes down what is said in your video, on this Mac. Nothing is sent anywhere.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Montart records your voice with the screen when you ask it to. The recording stays on this Mac.</string>
+	<key>NSCameraUsageDescription</key><string>Montart records your camera with the screen when you ask it to. The recording stays on this Mac.</string>
 	<key>CFBundleDocumentTypes</key><array><dict>
 		<key>CFBundleTypeName</key><string>Video</string>
 		<key>CFBundleTypeRole</key><string>Viewer</string>

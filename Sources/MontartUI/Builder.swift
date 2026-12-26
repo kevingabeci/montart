@@ -21,6 +21,11 @@ struct BuildInput {
     var sounds: SoundShelf?              // where added sounds are kept
     var renderSize: CGSize?
     var crop: Double?                    // centre of the tall picture, 0 to 1
+    var path: [Double]?                  // the same centre for every frame of the film, when it follows someone
+    var soft = false                     // the whole picture stays visible, over a soft copy of itself that fills the rest
+    var cleaned: [String: URL] = [:]     // voices without their noise, by source
+    /// The version the film is an edit of. It gives the film its shape and its sound layers, whatever comes first.
+    var base: VersionMedia? { sources[edit.base] ?? edit.clips.first.flatMap { sources[$0.src] } }
 }
 
 extension Edit {
@@ -53,7 +58,7 @@ enum Builder {
 
     static func build(_ input: BuildInput) async throws -> Built {
         let e = input.edit, placed = e.placed, T = e.total
-        guard let base = input.sources[e.clips[0].src] else { throw EditError("the video for this edit is missing") }
+        guard let base = input.base else { throw EditError("the video for this edit is missing") }
         let frame = frameTime(1, fps: e.fps)
         func time(_ f: Int) -> CMTime { frameTime(f, fps: e.fps) }
         let comp = AVMutableComposition()
@@ -80,7 +85,33 @@ enum Builder {
             guard let m = input.sources[p.clip.src] else { throw EditError("there is no video for \(p.clip.src)") }
             try await insert(video, try asset(m.url), .video, from: p.clip.inF, count: p.clip.out - p.clip.inF, at: p.at, length: p.end - p.at)
         }
-        if let s = try await try asset(base.url).loadTracks(withMediaType: .video).first { video.preferredTransform = try await s.load(.preferredTransform) }
+        // Where two pictures are joined, the clip before plays on under the next one, on a track of its own.
+        var tail: AVMutableCompositionTrack?
+        for p in placed.dropFirst() {
+            guard let t = p.clip.enter, JOINS.contains(t.type) else { continue }
+            let before = placed[p.index - 1].clip, d = Edit.joinLength(p)
+            guard let m = input.sources[before.src] else { continue }
+            if tail == nil { tail = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) }
+            guard let tail else { break }
+            let want = max(1, jsRound(Double(d) * before.rate)), have = m.frames(at: e.fps) - before.out
+            if before.hold == nil, have >= want { try await insert(tail, try asset(m.url), .video, from: before.out, count: want, at: p.at, length: d) }
+            // No film left after the cut: its last picture stands still.
+            else { try await insert(tail, try asset(m.url), .video, from: max(0, before.out - 1), count: 1, at: p.at, length: d) }
+        }
+        // Videos laid over the film. Those that never show at the same time share a track.
+        let laid = e.overlays.compactMap { v in e.anchorAt(clip: v.clip, f: v.f).map { (v, $0) } }
+        var lanes: [(track: AVMutableCompositionTrack, end: Int)] = [], lane: [String: CMPersistentTrackID] = [:]
+        for (v, at) in laid.sorted(by: { $0.1 < $1.1 }) {
+            guard v.kind == "media", let src = v.src, let m = input.sources[src], m.picture == nil else { continue }
+            let count = min(v.dur, T - at, m.frames(at: e.fps) - v.inF)
+            if count < 1 { continue }
+            var i = lanes.firstIndex { $0.end <= at }
+            if i == nil, let t = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) { lanes.append((t, 0)); i = lanes.count - 1 }
+            guard let i else { continue }
+            try await insert(lanes[i].track, try asset(m.url), .video, from: v.inF, count: count, at: at, length: count)
+            lanes[i].end = at + count
+            lane[v.id] = lanes[i].track.trackID
+        }
 
         // Sound: one track per layer, or the film's own sound as the one layer.
         let names = layers(of: base)
@@ -89,13 +120,16 @@ enum Builder {
         for layer in names {
             guard let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
             if keepMusic && layer == "music" {
-                let first = e.clips[0]
-                try await insert(track, try asset(base.stems["music"]!), .audio, from: first.inF, count: T, at: 0, length: T)
+                let first = e.clips.first { $0.src == base.id }
+                try await insert(track, try asset(base.stems["music"]!), .audio, from: first?.inF ?? 0, count: T, at: 0, length: T)
             } else {
                 for p in placed {
                     guard let m = input.sources[p.clip.src] else { continue }
-                    let url = m.stems.isEmpty ? m.url : m.stems[layer]
-                    guard let url else { continue }
+                    // A clip without layers is heard once, on the voice's track. A held picture is silent.
+                    if p.clip.hold != nil { continue }
+                    let url = m.stems.isEmpty ? (layer == names[0] ? m.url : nil) : m.stems[layer]
+                    guard var url else { continue }
+                    if layer == "voice", let clean = input.cleaned[p.clip.src] { url = clean }
                     try await insert(track, try asset(url), .audio, from: p.clip.inF, count: p.clip.out - p.clip.inF, at: p.at, length: p.end - p.at)
                 }
             }
@@ -165,7 +199,9 @@ enum Builder {
             try await insert(track, source, .audio, from: 0, count: count, at: at, length: count)
             if track.segments.isEmpty { comp.removeTrack(track); continue }
             let layer = s.kind, a = Double(at), b = Double(at + count), music = s.kind == "music"
-            let up = min(Double(count) / 2, music ? 0.4 * e.fps : 0.01 * e.fps), down = min(Double(count) / 2, music ? 1.5 * e.fps : 0.03 * e.fps)
+            let quick = 0.005 * e.fps      // always a hair, so that nothing clicks
+            let up = min(Double(count) / 2, max(quick, s.fadeIn.map(Double.init) ?? (music ? 0.4 * e.fps : 0.01 * e.fps)))
+            let down = min(Double(count) / 2, max(quick, s.fadeOut.map(Double.init) ?? (music ? 1.5 * e.fps : 0.03 * e.fps)))
             // The layer's own mute and volume count here too. A film with one sound has no such layers: there they are for that sound alone.
             let set = base.stems.isEmpty ? nil : e.layers[layer]
             func amp(_ f: Double) -> Double {
@@ -174,11 +210,31 @@ enum Builder {
                 if music, !under.isEmpty, let duck = e.duck { db += duck.db * under[max(0, min(T - 1, Int(f)))] }
                 return pow(10, db / 20) * min(1, (f - a) / up) * min(1, (b - f) / down)
             }
-            var list = [(a, 0.0), (a + up, amp(a + up))], f = a + up + Double(step)
+            var list = [(a, 0.0)]
+            // A long rise or fall is drawn in steps too, so that ducking inside it is heard.
+            var g = a + Double(step)
+            while g < a + up { list.append((g, amp(g))); g += Double(step) }
+            list.append((a + up, amp(a + up)))
+            var f = a + up + Double(step)
             while f < b - down { list.append((f, amp(f))); f += Double(step) }
-            list += [(b - down, amp(b - down)), (b, 0)]
+            if b - down > a + up { list.append((b - down, amp(b - down))) }
+            g = b - down + Double(step)
+            while g < b { list.append((g, amp(g))); g += Double(step) }
+            list.append((b, 0))
             loudest = max(loudest, list.map(\.1).max() ?? 0)
             added.append((track, thin(list)))
+        }
+        for (v, at) in laid {
+            // The sound of a video laid over the film.
+            guard let db = v.db, let src = v.src, let m = input.sources[src], m.hasSound, !input.muted.contains("fx"),
+                  let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+            let count = min(v.dur, T - at, m.frames(at: e.fps) - v.inF)
+            if count < 1 { comp.removeTrack(track); continue }
+            try await insert(track, try asset(m.url), .audio, from: v.inF, count: count, at: at, length: count)
+            if track.segments.isEmpty { comp.removeTrack(track); continue }
+            let a = Double(at), b = Double(at + count), edge = min(Double(count) / 2, 0.05 * e.fps), level = pow(10, db / 20)
+            loudest = max(loudest, level)
+            added.append((track, [(a, 0), (a + edge, level), (b - edge, level), (b, 0)]))
         }
         let headroom = Float(1 / loudest)
         let mix = AVMutableAudioMix()
@@ -194,153 +250,31 @@ enum Builder {
             return p
         }
 
-        // Picture: only filtered when something has to be drawn or reframed.
-        let needs = input.crop != nil || input.renderSize != nil || !e.texts.isEmpty || e.captions.on
-            || e.clips.contains { $0.zoom != nil || $0.hasEffects } || Set(e.clips.map { input.sources[$0.src]?.size.width ?? 0 }).count > 1
+        // Picture: only drawn by us when something has to be laid over it or reframed.
+        let shapes = Set(e.clips.compactMap { input.sources[$0.src].map { "\($0.size) \($0.upright)" } })
+        let needs = input.crop != nil || input.path != nil || input.soft || input.renderSize != nil || !e.texts.isEmpty || !e.overlays.isEmpty || e.captions.on
+            || e.clips.contains { $0.zoom != nil || $0.hasEffects } || shapes.count > 1
+        video.preferredTransform = base.upright
         var vc: AVMutableVideoComposition?
         if needs {
             let size = input.renderSize ?? base.size
-            let overlay = Overlay(edit: e, words: input.words, size: size)
-            let crop = input.crop, fps = e.fps
-            let made = try await AVMutableVideoComposition.videoComposition(with: comp) { request in
-                let f = Int((request.compositionTime.seconds * fps + 0.001).rounded(.down))
-                let spot = placed.first { f >= $0.at && f < $0.end }, clip = spot?.clip
-                var image = request.sourceImage
-                image = image.transformed(by: CGAffineTransform(translationX: -image.extent.minX, y: -image.extent.minY))
-                let w = image.extent.width, h = image.extent.height
-                if let clip, let spot, let z = clip.zoom(at: Double(f - spot.at) / Double(max(1, spot.end - spot.at - 1))), z.scale > 1 {
-                    // The focus point is the middle of what stays visible, kept inside the picture.
-                    let cw = w / z.scale, ch = h / z.scale
-                    let x = min(w - cw, max(0, z.x * w - cw / 2)), top = min(h - ch, max(0, z.y * h - ch / 2))
-                    image = image.cropped(to: CGRect(x: x, y: h - ch - top, width: cw, height: ch))
-                        .transformed(by: CGAffineTransform(translationX: -x, y: -(h - ch - top)))
-                }
-                let r = request.renderSize
-                let fill = crop != nil
-                let s = fill ? max(r.width / image.extent.width, r.height / image.extent.height) : min(r.width / image.extent.width, r.height / image.extent.height)
-                image = image.transformed(by: CGAffineTransform(scaleX: s, y: s))
-                var dx = (r.width - image.extent.width) / 2
-                if let crop { dx = -min(max(0, image.extent.width - r.width), max(0, crop * image.extent.width - r.width / 2)) }
-                image = image.transformed(by: CGAffineTransform(translationX: dx, y: (r.height - image.extent.height) / 2))
-                if let look = clip?.look { image = Effects.look(look, image, frame: f) }
-                if let spot { image = Effects.edges(spot, image, at: f, size: r) }
-                var out = image.composited(over: CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: r)))
-                if let o = overlay.image(at: f) { out = o.composited(over: out) }
-                request.finish(with: out.cropped(to: CGRect(origin: .zero, size: r)), context: nil)
-            }
+            let painter = Painter(input, placed: placed, laid: laid, size: size, main: video.trackID, tail: tail?.trackID, lanes: lane)
+            let made = AVMutableVideoComposition()
+            made.customVideoCompositorClass = Compositor.self
             made.renderSize = size
             made.frameDuration = frame
+            // One look for every source: a bright phone video laid over a normal one is brought to the same scale.
+            made.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
+            made.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
+            made.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
+            made.instructions = painter.instructions(total: T, end: CMTimeMaximum(time(T), try await comp.load(.duration)))
             vc = made
         }
         return Built(asset: comp, video: vc, audio: mix, headroom: headroom)
     }
 }
 
-/// Added text and captions, drawn with the system font. Sizes are shares of the picture's short side.
-final class Overlay {
-    private let edit: Edit
-    private let cues: [CaptionCue]
-    private let texts: [(FilmText, Int)]
-    private let size: CGSize
-    private let cache: NSCache<NSString, CIImage> = { let c = NSCache<NSString, CIImage>(); c.countLimit = 40; return c }()
-
-    init(edit: Edit, words: [String: [Word]], size: CGSize) {
-        self.edit = edit
-        self.size = size
-        cues = edit.captionCues(words)
-        texts = edit.texts.compactMap { t in edit.anchorAt(clip: t.clip, f: t.f).map { (t, $0) } }
-    }
-
-    private struct Item { var text: String; var x: Double; var y: Double; var share: Double; var weight: Int; var boxed: Bool; var color: String?; var typed: Int? }
-
-    func image(at f: Int) -> CIImage? {
-        var out: CIImage?
-        func add(_ item: Item, alpha: Double = 1, scale: Double = 1, drop: Double = 0) {
-            guard var i = drawn(item) else { return }
-            if scale != 1 {
-                let cx = item.x * size.width, cy = (1 - item.y) * size.height
-                i = i.transformed(by: CGAffineTransform(translationX: cx, y: cy).scaledBy(x: scale, y: scale).translatedBy(x: -cx, y: -cy))
-            }
-            if drop != 0 { i = i.transformed(by: CGAffineTransform(translationX: 0, y: -drop * size.height)) }
-            if alpha < 1 { i = i.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: alpha)]) }
-            out = out.map { i.composited(over: $0) } ?? i
-        }
-        for (t, at) in texts where f >= at && f < at + t.dur {
-            let l = TEXT_LOOKS[t.style] ?? TEXT_LOOKS["title"]!
-            var item = Item(text: t.text, x: t.x, y: t.y, share: l.size * (t.size ?? 1), weight: l.weight, boxed: l.boxed, color: t.color)
-            guard let move = t.move else { add(item); continue }
-            // In over a third of a second, out over a quarter, never more than half of a short text.
-            let inside = Double(f - at), left = Double(t.dur - (f - at))
-            let a = min(1, (inside + 1) / max(1, min(edit.fps * 0.33, Double(t.dur) / 2))), b = min(1, left / max(1, min(edit.fps * 0.25, Double(t.dur) / 2)))
-            let ease = 1 - pow(1 - a, 3)
-            switch move {
-            case "pop": add(item, alpha: min(1, a * 2) * b, scale: a < 1 ? 0.6 + 0.4 * (1 + 2.7 * pow(a - 1, 3) + 1.7 * pow(a - 1, 2)) : 1)
-            case "rise": add(item, alpha: ease * b, drop: 0.05 * (1 - ease))
-            case "type":
-                let n = t.text.count
-                item.typed = min(n, Int(ceil(Double(n) * (inside + 1) / max(1, min(Double(n) * edit.fps / 24, Double(t.dur) * 0.6)))))
-                add(item, alpha: b)
-            default: add(item, alpha: ease * b)
-            }
-        }
-        if let c = cues.first(where: { f >= $0.at && f < $0.end }), let l = CAPTION_LOOKS[edit.captions.style] {
-            add(Item(text: c.text, x: 0.5, y: l.y, share: l.size, weight: l.weight, boxed: l.boxed))
-        }
-        return out
-    }
-
-    private func drawn(_ item: Item) -> CIImage? {
-        let key = "\(item)" as NSString
-        if let i = cache.object(forKey: key) { return i }
-        guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-        Overlay.draw(item.text, x: item.x, y: item.y, share: item.share, weight: item.weight, boxed: item.boxed, color: item.color, typed: item.typed, in: size)
-        NSGraphicsContext.restoreGraphicsState()
-        guard let cg = ctx.makeImage() else { return nil }
-        let image = CIImage(cgImage: cg)
-        cache.setObject(image, forKey: key)
-        return image
-    }
-
-    /// The words ready to draw, the font size, and how much room they take. The editor's drag box uses the same numbers.
-    static func laid(_ text: String, share: Double, weight: Int, boxed: Bool, in size: CGSize) -> (words: NSAttributedString, font: Double, size: CGSize) {
-        let font = min(size.width, size.height) * share
-        let w: NSFont.Weight = weight >= 800 ? .heavy : weight >= 700 ? .bold : weight >= 600 ? .semibold : .regular
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        var attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: font, weight: w), .foregroundColor: NSColor.white, .paragraphStyle: style]
-        if !boxed {
-            let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.85)
-            shadow.shadowBlurRadius = font * 0.18
-            shadow.shadowOffset = NSSize(width: 0, height: -font * 0.05)
-            attrs[.shadow] = shadow
-        }
-        let s = NSAttributedString(string: text, attributes: attrs)
-        let box = s.boundingRect(with: NSSize(width: size.width * 0.9, height: size.height), options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return (s, font, CGSize(width: ceil(box.width), height: ceil(box.height)))
-    }
-
-    static func draw(_ text: String, x: Double, y: Double, share: Double, weight: Int, boxed: Bool, color: String? = nil, typed: Int? = nil, in size: CGSize) {
-        let (s, font, box) = laid(text, share: share, weight: weight, boxed: boxed, in: size)
-        let bw = box.width, bh = box.height
-        let rect = NSRect(x: x * size.width - bw / 2, y: (1 - y) * size.height - bh / 2, width: bw, height: bh)
-        if boxed {
-            NSColor.black.withAlphaComponent(0.72).setFill()
-            NSBezierPath(roundedRect: rect.insetBy(dx: -font * 0.4, dy: -font * 0.2), xRadius: font * 0.22, yRadius: font * 0.22).fill()
-        }
-        let words = NSMutableAttributedString(attributedString: s)
-        let whole = NSRange(location: 0, length: words.length)
-        if let color, let hex = UInt32(color.dropFirst(), radix: 16) { words.addAttribute(.foregroundColor, value: NSColor(hex: hex), range: whole) }
-        if let typed, typed < text.count {
-            // Letters still to come keep their place but are not seen.
-            let start = text.index(text.startIndex, offsetBy: typed).utf16Offset(in: text)
-            let rest = NSRange(location: start, length: words.length - start)
-            words.addAttribute(.foregroundColor, value: NSColor.clear, range: rest)
-            words.removeAttribute(.shadow, range: rest)
-        }
-        words.draw(with: rect, options: [.usesLineFragmentOrigin, .usesFontLeading])
-    }
+extension Edit {
+    /// How long two pictures are seen at once at the start of a clip: never more than the clip.
+    static func joinLength(_ p: PlacedClip) -> Int { min(p.clip.enter?.dur ?? 0, max(1, p.end - p.at)) }
 }

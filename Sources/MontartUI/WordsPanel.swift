@@ -127,6 +127,11 @@ struct WordsPanel: View {
                 .padding(.horizontal, 10)
                 Button("Shorten \(pauses.count) Pauses") { model.shortenPauses(pauses) }
                     .buttonStyle(Chip(on: true, height: 26)).disabled(pauses.isEmpty || !model.canEdit)
+                let slips = slipsFor(list, fps: e.fps, length: e.total)
+                if !slips.isEmpty {
+                    Button("Cut \(slips.count) Slips") { model.cutSlips(slips) }.buttonStyle(Chip(on: true, height: 26)).disabled(!model.canEdit)
+                        .help(slips.prefix(12).map(\.text).joined(separator: ", "))
+                }
                 WordsText(words: list, now: now, fps: e.fps, model: model)
                 Text("Select words and press Delete to cut them.").font(.system(size: 13)).foregroundStyle(Color.dim).padding(.bottom, 10)
             }
@@ -142,6 +147,7 @@ struct WordsPanel: View {
                     Text("Montart can write down what is said, on this Mac. Nothing is sent anywhere.")
                         .multilineTextAlignment(.center).foregroundStyle(Color.dim).padding(.horizontal, 20)
                     Button("Find Words") { model.findWords() }.buttonStyle(Chip(solid: true)).disabled(model.current?.hasSound != true)
+                    Button("Open a Subtitle File") { model.openSubtitles() }.buttonStyle(Chip(on: true))
                 }
                 Spacer()
             }

@@ -6,20 +6,40 @@ struct ExportSheet: View {
     @ObservedObject var model: Model
     @State private var kind = ExportKind.youtube
     @State private var markedOnly = false
+    private var reshapes: Bool { kind == .short || (kind == .custom && model.exportOptions.shape != .film) }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Export").font(.system(size: 18, weight: .semibold))
-            Picker("", selection: $kind) { ForEach(ExportKind.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden()
-            Text("\(kind.blurb) Sound is set to -14 LUFS.").foregroundStyle(Color.dim)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                ForEach(ExportKind.allCases) { k in
+                    Button { kind = k; model.exportResult = nil } label: { Text(k.rawValue).frame(maxWidth: .infinity) }.buttonStyle(Chip(solid: kind == k, height: 32)).focusable(false)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(.white.opacity(kind == k ? 0 : 0.07)))
+                }
+            }
+            Text(kind.blurb + (kind == .gif ? "" : " Sound is set to -14 LUFS.")).foregroundStyle(Color.dim)
+            if kind == .custom {
+                HStack {
+                    Picker("Shape", selection: $model.exportOptions.shape) { ForEach(ExportOptions.Shape.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    Picker("Size", selection: $model.exportOptions.side) {
+                        Text("As the Film").tag(Int?.none)
+                        ForEach([("4K", 2160), ("1440p", 1440), ("1080p", 1080), ("720p", 720), ("480p", 480)], id: \.1) { Text($0.0).tag(Int?.some($0.1)) }
+                    }
+                    Picker("Format", selection: $model.exportOptions.codec) { ForEach(ExportOptions.Codec.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                }
+            }
+            if reshapes {
+                Picker("", selection: $model.exportOptions.fit) { ForEach(ExportOptions.Fit.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                if model.exportOptions.fit == .fixed { cropPicker }
+                else { Text(model.exportOptions.fit == .follow ? "Montart finds the faces and keeps them in the picture, shot by shot." : "Nothing is cut off. The rest is filled with a soft copy of the picture.").foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true) }
+            }
             if model.mark != nil { Toggle("Only the marked stretch", isOn: $markedOnly) }
-            if kind == .short { cropPicker }
             CheckBox(model: model)
             if let p = model.exportProgress {
                 HStack(spacing: 12) {
                     BrandView(size: 56, mascot: true, busy: true)
                     ProgressView(value: p)
                 }
-                HStack { Text("\(Int(p * 100)) percent"); Spacer(); Button("Cancel Export") { model.cancelExport() } }
+                HStack { Text("\(model.exportStep), \(Int(p * 100)) percent"); Spacer(); Button("Cancel Export") { model.cancelExport() } }
             } else if let r = model.exportResult {
                 HStack(spacing: 12) {
                     BrandView(size: 56, mascot: true, cheer: 1)
@@ -29,19 +49,26 @@ struct ExportSheet: View {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([r.url]) }
             }
             HStack {
+                Menu("More") {
+                    Button("Subtitles, SRT...") { model.saveWords("srt") }
+                    Button("Subtitles, VTT...") { model.saveWords("vtt") }
+                    Button("Copy Chapters for YouTube") { model.copyChapters() }.disabled(model.chapters.isEmpty)
+                    Divider()
+                    Button("For Final Cut Pro or DaVinci Resolve...") { model.saveWords("fcpxml") }
+                }.fixedSize()
                 Spacer()
                 Button("Close") { model.sheet = nil }.keyboardShortcut(.cancelAction)
                 Button("Export...") { model.startExport(kind, markedOnly: markedOnly) }.keyboardShortcut(.defaultAction)
                     .disabled(model.exportProgress != nil || model.shown == nil)
             }
         }
-        .padding(22).frame(width: 440)
+        .padding(22).frame(width: 500)
     }
     /// Drag the tall window over the picture to choose what a Short shows.
     private var cropPicker: some View {
         let size = model.current?.size ?? CGSize(width: 16, height: 9)
-        let width: CGFloat = 396, height = min(300, width * size.height / max(1, size.width))
-        let window = min(width, height * 9 / 16)
+        let width: CGFloat = 456, height = min(300, width * size.height / max(1, size.width))
+        let window = min(width, height * (kind == .short ? 9.0 / 16 : model.exportOptions.shape.ratio ?? 1))
         return ZStack(alignment: .leading) {
             if let m = model.current, let image = model.thumbs.image(m.url, model.sourceSeconds) {
                 Image(decorative: image, scale: 1).resizable()
