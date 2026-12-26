@@ -49,13 +49,17 @@ struct BrandView: View {
     var look = CGPoint.zero
     var wave = 0    // a new value plays the wave
     var cheer = 0   // a new value plays the cheer
+    var gulp = 0    // a new value swallows what was dropped
+    var hungry = false  // a video is held over the window
+    var sleepy = false
+    var awake = true    // off, it starts as the M and wakes up
     @State private var rive: BrandRive?
 
     var body: some View {
         ZStack {
             if let rive { RiveSurface(rive: rive) }
         }
-        .frame(width: size, height: size * 9 / 8)
+        .frame(width: size, height: size * 10 / 8)
         .accessibilityElement()
         .accessibilityLabel(busy ? "Working" : "Montart")
         .onAppear {
@@ -63,17 +67,26 @@ struct BrandView: View {
                 rive = BrandRive(artboard: "Bird", fit: .contain) {
                     $0.booleanProperty(fromPath: "bird")?.value = mascot
                     $0.booleanProperty(fromPath: "busy")?.value = busy
+                    $0.booleanProperty(fromPath: "hungry")?.value = hungry
+                    $0.booleanProperty(fromPath: "awake")?.value = awake && mascot
                 }
             } else {
                 rive?.player.play()
             }
-            if cheer > 0 { rive?.fire("cheer") }
-            if wave > 0 { rive?.fire("wave") }
+        }
+        // A trigger sent before the first drawn frame would be lost.
+        .task {
+            try? await Task.sleep(for: .milliseconds(250))
+            if Task.isCancelled { return }
+            if cheer > 0 { rive?.fire("cheer") } else if wave > 0 { rive?.fire("wave") }
         }
         .onDisappear { rive?.player.pause() }
         .onChange(of: busy) { _, now in rive?.set("busy", now) }
         .onChange(of: wave) { _, _ in rive?.fire("wave") }
         .onChange(of: cheer) { _, _ in rive?.fire("cheer") }
+        .onChange(of: gulp) { _, _ in rive?.fire("gulp") }
+        .onChange(of: hungry) { _, now in rive?.set("hungry", now) }
+        .onChange(of: sleepy) { _, now in rive?.set("sleepy", now) }
         .onChange(of: look) { _, p in
             rive?.set("lookX", Double(p.x))
             rive?.set("lookY", Double(p.y))
@@ -81,7 +94,8 @@ struct BrandView: View {
     }
 }
 
-/// The opening, laid over the real window: black, then the camera dives through the beak into the app.
+/// The opening, laid over the real window: a ball lands and becomes the M, the M wakes up
+/// as the bird, and the camera flies in through its open beak.
 struct OpeningView: View {
     let quick: Bool
     let done: () -> Void
@@ -121,7 +135,7 @@ struct OpeningView: View {
             rive?.player.pause()
         }
         .task {
-            try? await Task.sleep(for: .seconds(quick ? 2.8 : 5.2))
+            try? await Task.sleep(for: .seconds(quick ? 2.9 : 6.8))
             if !Task.isCancelled { done() }
         }
     }

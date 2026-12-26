@@ -22,12 +22,13 @@ struct HelperPanel: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         if agent.lines.isEmpty { welcome }
-                        ForEach(agent.lines) { line($0) }
+                        ForEach(agent.lines) { line($0).transition(.move(edge: .bottom).combined(with: .opacity)) }
                         if !agent.typing.isEmpty { Text(agent.typing).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
                         if agent.busy { working }
                         Color.clear.frame(height: 6).id("end")
                     }
                     .font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.top, 4)
+                    .animation(Motion.spring, value: agent.lines.count)
                 }
                 .onAppear { scroll.scrollTo("end", anchor: .bottom) }
                 .onChange(of: agent.busy) { DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { scroll.scrollTo("end", anchor: .bottom) } }
@@ -41,6 +42,7 @@ struct HelperPanel: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !model.showStory { BrandView(size: 92, mascot: true, wave: 1).frame(maxWidth: .infinity).padding(.bottom, 2) }
             Text(model.showStory ? "Montazhier writes the cards, then you change what you like by hand or by asking here." : "Tell Montazhier what to change. It edits the film you are watching, and Undo takes any of it back.")
                 .foregroundStyle(Color.dim).fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
             if !model.showStory { ForEach(starters, id: \.0) { s in Button(s.0) { agent.ask(s.1) }.buttonStyle(Chip(on: true)).focusable(false) } }
@@ -72,7 +74,7 @@ struct HelperPanel: View {
 
     private var working: some View {
         HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
+            BrandView(size: 52, mascot: true, busy: true)
             Text(model.exportProgress.map { "Saving a clip, \(Int($0 * 100)) percent" } ?? model.filmCheck.map { "Checking, \(Int($0 * 100)) percent" }
                  ?? model.storyProgress.map { "Making the film, \(Int($0 * 100)) percent" } ?? model.wordsProgress.map { "Finding words, \(Int($0 * 100)) percent" } ?? "Working").foregroundStyle(Color.dim).monospacedDigit()
         }

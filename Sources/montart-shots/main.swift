@@ -2,10 +2,12 @@
 //   montart-shots icon <folder.iconset>
 //   montart-shots play <project or video>...
 //   montart-shots shots <work folder> <folder of still pictures>
+//   montart-shots live <folder>    the opening and the bird as the app really draws them
 // Draws the real views in a window that is never shown, on a made-up project.
 import AVFoundation
 import AppKit
 import MontartCore
+import RiveRuntime
 import SwiftUI
 @testable import MontartUI
 
@@ -111,6 +113,47 @@ func film(_ url: URL, _ stills: [CGImage], seconds: Double) async throws {
     host.cacheDisplay(in: host.bounds, to: rep)
     try rep.representation(using: .png, properties: [:])!.write(to: url)
     window.contentView = nil
+}
+
+/// The bird and the opening are drawn by the graphics card, which `render` cannot see. This keeps a real
+/// window underneath the desktop picture, where nobody sees it, and takes pictures of it while it plays.
+@MainActor func live(_ out: URL) async throws {
+    try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    // The call is gone from the newer SDK but still there on the Mac. An app may always picture its own windows.
+    typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+    guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage") else { throw EditError("this Mac cannot picture a window") }
+    let take = unsafeBitCast(symbol, to: Take.self)
+    func film<V: View>(_ name: String, _ view: V, _ size: CGSize, _ times: [Double]) async throws {
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: 40, y: 40), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua); window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Color(hex: 0x1f6f5c)))
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        window.ignoresMouseEvents = true
+        window.orderBack(nil)
+        // Hidden windows get no screen refresh, so the bird is stepped by hand, sixty frames a second.
+        func birds(_ v: NSView) -> [RiveView] { ((v as? RiveView).map { [$0] } ?? []) + v.subviews.flatMap(birds) }
+        try await Task.sleep(for: .milliseconds(400))
+        var at = 0
+        for t in times {
+            while at < Int(t * 60) {
+                at += 1
+                for b in birds(window.contentView!) { b.advance(delta: 1 / 60); if at >= Int(t * 60) - 1 { b.draw() } }
+            }
+            try await Task.sleep(for: .milliseconds(80))
+            guard let picture = take(.null, 8, UInt32(window.windowNumber), 1)?.takeRetainedValue() else { throw EditError("no picture of the window") }
+            try NSBitmapImageRep(cgImage: picture).representation(using: .png, properties: [:])!.write(to: out.appendingPathComponent(String(format: "%@-%05.2f.png", name, t)))
+        }
+        window.orderOut(nil)
+    }
+    let model = Model(library: Library(root: out.appendingPathComponent("library")))
+    let wide = CGSize(width: 1200, height: 750)
+    // The green ground is what shows through the open beak.
+    try await film("quick", OpeningView(quick: true) {}, wide, [0.3, 0.7, 1.2, 1.6, 2.1, 2.35, 2.5, 2.6, 2.7])
+    try await film("full", OpeningView(quick: false) {}, wide, [2.3, 4.2, 5.0, 6.4])
+    try await film("welcome", WelcomeView(model: model), wide, [0.5, 2.4])
+    try await film("hungry", WelcomeView(model: model, hungry: true), wide, [1.2])
+    try await film("busy", BrandView(size: 104, mascot: true, busy: true), CGSize(width: 160, height: 160), [1.0, 1.4])
 }
 
 @MainActor func shots(_ work: URL, _ stills: URL) async throws {
@@ -383,6 +426,11 @@ if arguments.count >= 5, arguments[1] == "ask" {
         try icon(points).write(to: folder.appendingPathComponent("icon_\(points)x\(points).png"))
         try icon(points * 2).write(to: folder.appendingPathComponent("icon_\(points)x\(points)@2x.png"))
     }
+} else if arguments.count == 3, arguments[1] == "live" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    Task { @MainActor in do { try await live(URL(fileURLWithPath: arguments[2])); exit(0) } catch { print("failed: \(error)"); exit(1) } }
+    app.run()
 } else if arguments.count == 4, arguments[1] == "shots" {
     let app = NSApplication.shared
     app.setActivationPolicy(.prohibited)   // no Dock icon, never takes focus

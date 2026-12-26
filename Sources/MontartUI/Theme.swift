@@ -15,6 +15,13 @@ extension Color {
     init(hexString: String) { self.init(hex: UInt32(hexString.dropFirst(), radix: 16) ?? 0xff6a5c) }
 }
 
+/// The two ways things move here. Both stand still when Reduce Motion is on.
+@MainActor enum Motion {
+    private static var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    static var spring: Animation? { still ? nil : .spring(response: 0.38, dampingFraction: 0.78) }
+    static var quick: Animation? { still ? nil : .easeOut(duration: 0.14) }
+}
+
 extension View {
     func panel(_ radius: CGFloat = 14) -> some View {
         background(RoundedRectangle(cornerRadius: radius).fill(Color(hex: 0x111113, 0.88)))
@@ -28,6 +35,7 @@ struct Chip: ButtonStyle {
     var solid = false
     var height: CGFloat = 28
     var side: CGFloat = 9
+    var glides = false   // the caller draws the selected state, so it can slide between buttons
     func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, style: self) }
     private struct Face: View {
         let configuration: Configuration
@@ -42,10 +50,12 @@ struct Chip: ButtonStyle {
                 .padding(.horizontal, style.side)
                 .frame(minWidth: style.height, minHeight: style.height, maxHeight: style.height)
                 .background(RoundedRectangle(cornerRadius: 8).fill(style.solid ? Color.white.opacity(hover ? 0.88 : 1)
-                    : style.on ? Color(hex: 0x38383c) : Color.white.opacity(hover && enabled ? 0.1 : 0)))
+                    : style.on && !style.glides ? Color(hex: 0x38383c) : Color.white.opacity(hover && enabled ? 0.1 : 0)))
                 .contentShape(Rectangle())
                 .opacity(enabled ? 1 : 0.35)
-                .scaleEffect(configuration.isPressed ? 0.96 : 1)
+                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .animation(Motion.spring, value: configuration.isPressed)
+                .animation(Motion.quick, value: hover)
                 .onHover { hover = $0 }
         }
     }

@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 public struct RootView: View {
     @ObservedObject var model: Model
     @State private var dropping = false
+    @State private var gulp = 0
     /// nil when there is no opening to show; otherwise whether it is the short one.
     @State private var opening: Bool?
     /// Only the real window asks for accounts, not a picture drawn off screen.
@@ -26,10 +27,12 @@ public struct RootView: View {
                     .animation(.easeInOut(duration: 0.45), value: model.glow)
                     .allowsHitTesting(false)
             }
-            if model.showStory { StoryView(model: model, agent: model.agent, accounts: model.accounts) } else if model.project == nil { WelcomeView(model: model) } else { editor }
+            if model.showStory { StoryView(model: model, agent: model.agent, accounts: model.accounts).transition(.opacity.combined(with: .scale(scale: 0.985))) } 
+            else if model.project == nil { WelcomeView(model: model, ready: opening == nil, hungry: dropping, gulp: gulp).transition(.opacity.combined(with: .scale(scale: 1.03))) }
+            else { editor.transition(.opacity.combined(with: .scale(scale: 0.985))) }
             if let text = model.message {
                 Text(text).font(.system(size: 13, weight: .medium)).padding(.horizontal, 16).padding(.vertical, 10)
-                    .panel(10).padding(.top, 56).transition(.opacity)
+                    .panel(10).padding(.top, 56).transition(.move(edge: .top).combined(with: .opacity))
                     .accessibilityAddTraits(.updatesFrequently)
             }
             if let quick = opening { OpeningView(quick: quick) { opening = nil } }
@@ -37,6 +40,8 @@ public struct RootView: View {
                 RoundedRectangle(cornerRadius: 16).strokeBorder(Color.coral, lineWidth: 2).padding(6).allowsHitTesting(false)
             }
         }
+        .animation(Motion.spring, value: model.message)
+        .animation(Motion.spring, value: place)
         .frame(minWidth: 1100, minHeight: 700)
         .foregroundStyle(Color(hex: 0xf4f4f5))
         .environment(\.colorScheme, .dark)
@@ -44,7 +49,11 @@ public struct RootView: View {
         .ignoresSafeArea()
         .dropDestination(for: URL.self) { urls, _ in
             let asVersion = NSEvent.modifierFlags.contains(.option)
-            Task { await model.open(urls: urls, asVersion: asVersion) }
+            Task {
+                // On the first screen the bird swallows it before the editor comes in.
+                if place == 0 && Motion.spring != nil { gulp += 1; try? await Task.sleep(for: .milliseconds(520)) }
+                await model.open(urls: urls, asVersion: asVersion)
+            }
             return true
         } isTargeted: { dropping = $0 }
         .sheet(isPresented: $model.showAccounts) { AccountsView(model: model, accounts: model.accounts) { model.showAccounts = false } }
@@ -58,13 +67,17 @@ public struct RootView: View {
         }
     }
 
+    /// The first screen, the cards or the editor.
+    private var place: Int { model.showStory ? 1 : model.project == nil ? 0 : 2 }
+
     private var editor: some View {
         VStack(spacing: 0) {
             if !model.theatre { TopBar(model: model) }
             HStack(spacing: 12) {
                 StageView(model: model, clock: model.clock).frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !model.theatre && model.side { SidePanel(model: model).frame(width: 320) }
+                if !model.theatre && model.side { SidePanel(model: model).frame(width: 320).transition(.move(edge: .trailing).combined(with: .opacity)) }
             }
+            .animation(Motion.spring, value: model.side)
             .padding(.horizontal, 12)
             ControlsView(model: model, clock: model.clock).frame(height: 66).padding(.horizontal, 12)
             if !model.theatre {
@@ -81,19 +94,27 @@ public struct RootView: View {
 
 struct WelcomeView: View {
     @ObservedObject var model: Model
+    var ready = true
+    var hungry = false
+    var gulp = 0
     @State private var look = CGPoint.zero
     @State private var wave = 0
+    @State private var shown = false
+    @State private var sleepy = false
+    @State private var touched = Date()
     var body: some View {
         VStack(spacing: 18) {
-            BrandView(size: 190, mascot: true, look: look, wave: wave)
-            Text("Montart").font(.system(size: 34, weight: .semibold))
-            Text("Drop a video here to watch it, leave notes and edit it.").font(.system(size: 15)).foregroundStyle(Color.dim)
+            BrandView(size: 210, mascot: true, look: look, wave: wave, gulp: gulp, hungry: hungry, sleepy: sleepy)
+                .background { Circle().fill(RadialGradient(colors: [Color.coral.opacity(hungry ? 0.34 : 0.17), .clear], center: .center, startRadius: 0, endRadius: 270)).frame(width: 540, height: 540).offset(x: look.x * 14, y: look.y * 10).animation(Motion.spring, value: hungry).allowsHitTesting(false) }
+                .scaleEffect(shown ? 1 : 0.86).animation(Motion.spring, value: shown)
+            Text("Montart").font(.system(size: 34, weight: .semibold)).modifier(Arrive(shown: shown, turn: 0))
+            Text(hungry ? "Drop it. I'm ready." : "Drop a video here to watch it, leave notes and edit it.").font(.system(size: 15)).foregroundStyle(hungry ? Color.white : Color.dim).contentTransition(.opacity).animation(Motion.quick, value: hungry).modifier(Arrive(shown: shown, turn: 1))
             HStack(spacing: 10) {
                 Button("Open a Video") { model.openPanel() }.buttonStyle(Chip(solid: true, height: 34))
                 Button("New Video") { model.newStory() }.buttonStyle(Chip(on: true, height: 34))
-            }
-            AccountLine(model: model, accounts: model.accounts)
-            Text("Your videos stay on this Mac. Montazhier gets the words and pictures it needs, and ElevenLabs the text to speak.").font(.system(size: 13)).foregroundStyle(Color.dim)
+            }.modifier(Arrive(shown: shown, turn: 2))
+            AccountLine(model: model, accounts: model.accounts).modifier(Arrive(shown: shown, turn: 3))
+            Text("Your videos stay on this Mac. Montazhier gets the words and pictures it needs, and ElevenLabs the text to speak.").font(.system(size: 13)).foregroundStyle(Color.dim).modifier(Arrive(shown: shown, turn: 4))
             if !model.projects.isEmpty || !model.library.drafts().isEmpty {
                 VStack(spacing: 4) {
                     ForEach(model.library.drafts().prefix(3)) { d in
@@ -102,18 +123,38 @@ struct WelcomeView: View {
                     ForEach(model.projects.prefix(5)) { p in
                         Button(p.name) { Task { await model.select(p) } }.buttonStyle(Chip(height: 30))
                     }
-                }.padding(.top, 14)
+                }.padding(.top, 14).modifier(Arrive(shown: shown, turn: 5))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(GeometryReader { g in
             Color.clear.contentShape(Rectangle()).onContinuousHover { phase in
+                touched = Date(); if sleepy { sleepy = false }
                 if case .active(let p) = phase {
                     look = CGPoint(x: (p.x / max(1, g.size.width) - 0.5) * 2, y: (p.y / max(1, g.size.height) - 0.35) * 2)
                 } else { look = .zero }
             }
         })
-        .onAppear { wave += 1 }
+        .onChange(of: ready, initial: true) { _, now in
+            if now && !shown { shown = true; touched = Date(); wave += 1 }
+        }
+        .onChange(of: hungry) { touched = Date(); sleepy = false }
+        // Left alone for half a minute, the bird nods off until the pointer comes back.
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                if shown && !sleepy && !hungry && Date().timeIntervalSince(touched) > 30 { sleepy = true }
+            }
+        }
+    }
+}
+
+/// Each line of the first screen rises into place a moment after the one above it.
+private struct Arrive: ViewModifier {
+    let shown: Bool
+    let turn: Int
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0).offset(y: shown ? 0 : 16).animation(Motion.spring?.delay(0.06 * Double(turn)), value: shown)
     }
 }
 

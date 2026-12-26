@@ -3,16 +3,19 @@ import SwiftUI
 
 struct SidePanel: View {
     @ObservedObject var model: Model
+    @Namespace private var glide
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(Tab.allCases, id: \.self) { t in
                     Button { model.tab = t } label: { Text(t.rawValue).fixedSize().padding(.horizontal, 5) }
-                        .buttonStyle(Chip(on: model.tab == t, side: 2)).focusable(false)
+                        .buttonStyle(Chip(on: model.tab == t, side: 2, glides: true)).focusable(false)
+                        .background { if model.tab == t { RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0x38383c)).matchedGeometryEffect(id: "tab", in: glide) } }
                     if t != Tab.allCases.last { Spacer(minLength: 0) }
                 }
             }
             .padding(3).background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 10)).padding(10)
+            .animation(Motion.spring, value: model.tab)
             switch model.tab {
             case .helper: HelperPanel(model: model, accounts: model.accounts, agent: model.agent, style: model.style)
             case .notes: NotesPanel(model: model)
@@ -94,6 +97,8 @@ struct NotesPanel: View {
             configuration.label.padding(.horizontal, 5).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Color.coral : .white.opacity(0.08)))
                 .foregroundStyle(on ? .black : Color.dim)
+                .scaleEffect(configuration.isPressed ? 0.94 : 1)
+                .animation(Motion.spring, value: configuration.isPressed).animation(Motion.quick, value: on)
         }
     }
 }
