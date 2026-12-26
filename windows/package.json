@@ -12,6 +12,8 @@
     "start": "electron .",
     "test": "node --test --test-concurrency=1 \"test/**/*.test.js\"",
     "smoke": "node tools/smoke.js",
+    "tour": "node tools/tour.js",
+    "models": "node tools/fetch-models.js",
     "dist": "electron-builder --win --x64 --publish never"
   },
   "devDependencies": {
